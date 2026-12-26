@@ -28,7 +28,7 @@ import { coverageSlots } from "../src/core/coverage.ts";
 import { graphStore } from "../src/store/graph.ts";
 import { graphCoverage } from "../src/store/coverage.ts";
 import { chatStore } from "../src/store/chats.ts";
-import { GRAPH_FORMAT_FILE, LEDGER_FILES, PATHS, SOURCES_FILE } from "../config.ts";
+import { GRAPH_FORMAT_FILE, LEDGER_FILES, PATHS, POSITIONS_FILE, SOURCES_FILE } from "../config.ts";
 import { CURRENT_GRAPH_FORMAT_VERSION } from "../src/core/contracts/graph.ts";
 
 /** The wired fs adapters, exactly what src/server/stores.ts passes in production. */
@@ -44,7 +44,7 @@ function sessionSource(chatId: string): { foldedAt: string } {
 
 // ─── ledger isolation (backup-and-clear of data/graph/*.jsonl) ──────────────
 
-const LEDGER_PATHS = [...Object.values(LEDGER_FILES), SOURCES_FILE];
+const LEDGER_PATHS = [...Object.values(LEDGER_FILES), SOURCES_FILE, POSITIONS_FILE];
 const backups: Array<{ file: string; bak: string }> = [];
 const createdChats: string[] = [];
 

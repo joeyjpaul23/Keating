@@ -20,6 +20,7 @@ const server = createServer(async (req, res) => {
   const file = {
     "/": "index.html",
     "/board.js": "board.js",
+    "/board-model.js": "board-model.js",
     "/pdf.min.mjs": "pdf.min.mjs",
     "/pdf.worker.min.mjs": "pdf.worker.min.mjs",
   }[req.url];
@@ -29,7 +30,8 @@ const server = createServer(async (req, res) => {
   }
   res.setHeader(
     "Content-Type",
-    file.endsWith("html") ? "text/html" : "text/javascript",
+    (file.endsWith("html") ? "text/html" : "text/javascript") +
+      "; charset=utf-8",
   );
   res.end(
     await readFile(

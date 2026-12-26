@@ -20,7 +20,7 @@ export async function GET(
       : files.find((f) => /^source\.(pdf|png|jpg|jpeg|gif|webp)$/.test(f));
     if (!name) throw Error();
     const ext = extname(name).slice(1);
-    return new Response(new Uint8Array(await readFile(join(dir, name))), {
+    return new Response(new Uint8Array(await readFile(join(/* turbopackIgnore: true */ dir, name))), {
       headers: {
         "Content-Type":
           ext === "pdf"

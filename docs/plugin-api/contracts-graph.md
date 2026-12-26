@@ -4,6 +4,7 @@
 
 [API index](README.md) · [Data access and host boundaries](../plugin-authoring.md#backend-and-data)
 
+- [AcademicOrigin](#academicorigin) — supporting declaration
 - [Cluster](#cluster) — supporting declaration
 - [CoverageEntry](#coverageentry)
 - [EmissionStats](#emissionstats) — supporting declaration
@@ -14,7 +15,64 @@
 - [NotesSource](#notessource)
 - [Position](#position)
 - [ProvenancePoint](#provenancepoint) — supporting declaration
+- [SemanticCluster](#semanticcluster) — supporting declaration
+- [SemanticTaxonomy](#semantictaxonomy) — supporting declaration
 - [SessionCheckpoint](#sessioncheckpoint)
+
+## AcademicOrigin
+
+Supporting declaration used by a public type. This is not an additional runtime API or SDK helper.
+
+Academic context where a knowledge node was encountered — separate from the
+node's semantic taxonomy so one concept can connect across courses.
+
+```ts
+export interface AcademicOrigin {
+    semester: string;
+    course: string;
+    sessionId: string;
+    sessionTitle: string;
+    sessionPath: string;
+}
+```
+
+**Member index** (including nested object members; inherited members are defined in the linked base types):
+
+- [semester](#academicorigin-semester)
+- [course](#academicorigin-course)
+- [sessionId](#academicorigin-sessionid)
+- [sessionTitle](#academicorigin-sessiontitle)
+- [sessionPath](#academicorigin-sessionpath)
+
+### AcademicOrigin semester
+
+```ts
+semester: string;
+```
+
+### AcademicOrigin course
+
+```ts
+course: string;
+```
+
+### AcademicOrigin sessionId
+
+```ts
+sessionId: string;
+```
+
+### AcademicOrigin sessionTitle
+
+```ts
+sessionTitle: string;
+```
+
+### AcademicOrigin sessionPath
+
+```ts
+sessionPath: string;
+```
 
 ## Cluster
 
@@ -278,12 +336,13 @@ export interface GraphNode {
     name: string;
     statement: string;
     aliases: string[];
+    taxonomy?: SemanticTaxonomy;
     createdAt: string;
     provenance: ProvenancePoint[];
 }
 ```
 
-**Related types:** [ProvenancePoint](contracts-graph.md#provenancepoint).
+**Related types:** [ProvenancePoint](contracts-graph.md#provenancepoint), [SemanticTaxonomy](contracts-graph.md#semantictaxonomy).
 
 **Member index** (including nested object members; inherited members are defined in the linked base types):
 
@@ -291,6 +350,7 @@ export interface GraphNode {
 - [name](#graphnode-name)
 - [statement](#graphnode-statement)
 - [aliases](#graphnode-aliases)
+- [taxonomy](#graphnode-taxonomy)
 - [createdAt](#graphnode-createdat)
 - [provenance](#graphnode-provenance)
 
@@ -335,6 +395,16 @@ audit trail — how the world said what the node says).
 aliases: string[];
 ```
 
+### GraphNode taxonomy
+
+Optional semantic hierarchy placement (Domain → Discipline → Topic →
+Concept group). Absent on legacy nodes; merged without changing graph
+format version.
+
+```ts
+taxonomy?: SemanticTaxonomy;
+```
+
 ### GraphNode createdAt
 
 ```ts
@@ -372,11 +442,13 @@ export interface GraphSnapshot {
     fileSources: Record<string, string>;
     nodeSessions: Record<string, string[]>;
     clusters: Cluster[];
+    semanticClusters?: SemanticCluster[];
+    nodeAcademics?: Record<string, AcademicOrigin[]>;
     positions?: Record<string, Position>;
 }
 ```
 
-**Related types:** [Cluster](contracts-graph.md#cluster), [GraphChain](contracts-graph.md#graphchain), [GraphEdge](contracts-graph.md#graphedge), [GraphNode](contracts-graph.md#graphnode), [Position](contracts-graph.md#position).
+**Related types:** [AcademicOrigin](contracts-graph.md#academicorigin), [Cluster](contracts-graph.md#cluster), [GraphChain](contracts-graph.md#graphchain), [GraphEdge](contracts-graph.md#graphedge), [GraphNode](contracts-graph.md#graphnode), [Position](contracts-graph.md#position), [SemanticCluster](contracts-graph.md#semanticcluster).
 
 **Member index** (including nested object members; inherited members are defined in the linked base types):
 
@@ -390,6 +462,8 @@ export interface GraphSnapshot {
 - [fileSources](#graphsnapshot-filesources)
 - [nodeSessions](#graphsnapshot-nodesessions)
 - [clusters](#graphsnapshot-clusters)
+- [semanticClusters](#graphsnapshot-semanticclusters)
+- [nodeAcademics](#graphsnapshot-nodeacademics)
 - [positions](#graphsnapshot-positions)
 
 ### GraphSnapshot nodes
@@ -490,6 +564,26 @@ depends on layout.
 
 ```ts
 clusters: Cluster[];
+```
+
+### GraphSnapshot semanticClusters
+
+Multi-level semantic clusters derived from node taxonomies (Levels 1–4:
+Domain → Discipline → Topic → Concept group). Purely conceptual —
+separate from birth-session provenance and academic classes.
+
+```ts
+semanticClusters?: SemanticCluster[];
+```
+
+### GraphSnapshot nodeAcademics
+
+nodeId → academic origins (Semester → Class → Session) resolved from
+saved classes. Kept separate from semantic taxonomy so the same
+concept can be reached from multiple courses.
+
+```ts
+nodeAcademics?: Record<string, AcademicOrigin[]>;
 ```
 
 ### GraphSnapshot positions
@@ -634,6 +728,146 @@ chatId: string;
 
 ```ts
 messageId: string;
+```
+
+## SemanticCluster
+
+Supporting declaration used by a public type. This is not an additional runtime API or SDK helper.
+
+One semantic cluster at a specific zoom level (1–4). Derived on read from
+proposition taxonomies — never stored as a separate mutable partition.
+
+```ts
+export interface SemanticCluster {
+    id: string;
+    level: 1 | 2 | 3 | 4;
+    label: string;
+    path: string[];
+    parentId: string | null;
+    members: string[];
+    propositionCount: number;
+}
+```
+
+**Member index** (including nested object members; inherited members are defined in the linked base types):
+
+- [id](#semanticcluster-id)
+- [level](#semanticcluster-level)
+- [label](#semanticcluster-label)
+- [path](#semanticcluster-path)
+- [parentId](#semanticcluster-parentid)
+- [members](#semanticcluster-members)
+- [propositionCount](#semanticcluster-propositioncount)
+
+### SemanticCluster id
+
+Deterministic case-folded path id, e.g. "sem:2:mathematics/calculus".
+
+```ts
+id: string;
+```
+
+### SemanticCluster level
+
+1 = Domain, 2 = Discipline, 3 = Topic, 4 = Concept group.
+
+```ts
+level: 1 | 2 | 3 | 4;
+```
+
+### SemanticCluster label
+
+Canonical display label for this level (e.g. "Calculus").
+
+```ts
+label: string;
+```
+
+### SemanticCluster path
+
+Full semantic path from Domain down to this level.
+
+```ts
+path: string[];
+```
+
+### SemanticCluster parentId
+
+Parent cluster id at level - 1, or null for level 1 domains.
+
+```ts
+parentId: string | null;
+```
+
+### SemanticCluster members
+
+Sorted member node ids (propositions plus attached derived imp nodes).
+
+```ts
+members: string[];
+```
+
+### SemanticCluster propositionCount
+
+Number of proposition nodes alone (excludes derived imp nodes).
+
+```ts
+propositionCount: number;
+```
+
+## SemanticTaxonomy
+
+Supporting declaration used by a public type. This is not an additional runtime API or SDK helper.
+
+Canonical textbook-style semantic placement of a proposition, ordered from
+broadest to most specific. Contiguous from `domain` downward.
+
+```ts
+export interface SemanticTaxonomy {
+    domain: string;
+    discipline?: string;
+    topic?: string;
+    conceptGroup?: string;
+}
+```
+
+**Member index** (including nested object members; inherited members are defined in the linked base types):
+
+- [domain](#semantictaxonomy-domain)
+- [discipline](#semantictaxonomy-discipline)
+- [topic](#semantictaxonomy-topic)
+- [conceptGroup](#semantictaxonomy-conceptgroup)
+
+### SemanticTaxonomy domain
+
+Level 1 — broad field of knowledge, e.g. "Mathematics", "Physics".
+
+```ts
+domain: string;
+```
+
+### SemanticTaxonomy discipline
+
+Level 2 — major branch within the domain, e.g. "Calculus", "Linear Algebra".
+
+```ts
+discipline?: string;
+```
+
+### SemanticTaxonomy topic
+
+Level 3 — focused subject area, e.g. "Differential Calculus".
+
+```ts
+topic?: string;
+```
+
+### SemanticTaxonomy conceptGroup
+
+Level 4 — tight conceptual group, e.g. "Differentiation Rules".
+
+```ts
+conceptGroup?: string;
 ```
 
 ## SessionCheckpoint

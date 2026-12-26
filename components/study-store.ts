@@ -25,3 +25,10 @@ export async function study<T>(
   }
   throw Error("Could not save " + key + ". Reload and retry.");
 }
+
+export type Course = {
+  semester: string;
+  course: string;
+  sources: string;
+  sessions: { path: string; title: string }[];
+};

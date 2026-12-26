@@ -1,10 +1,11 @@
 import * as fs from "node:fs";
-import { LEDGER_FILES, POSITIONS_FILE } from "../../config.ts";
-import type { GraphSnapshot } from "../core/contracts.ts";
+import * as path from "node:path";
+import { LEDGER_FILES, PATHS, POSITIONS_FILE } from "../../config.ts";
+import type { GraphSnapshot, SemanticTaxonomy } from "../core/contracts.ts";
 import type { GraphCostSummary } from "../core/cost-summary.ts";
 import { graphCostSummary } from "../core/cost-summary.ts";
-import { graphSnapshot } from "../core/graph.ts";
-import { birthSessionPartition } from "../core/session-clusters.ts";
+import { graphSnapshot, updateNodeTaxonomy } from "../core/graph.ts";
+import type { SavedCourseRecord } from "../core/semantic-hierarchy.ts";
 import {
 	deleteNodeTraces,
 	type NodeDeletionStats,
@@ -12,6 +13,28 @@ import {
 import { extractionStatuses } from "../agent/subagents/extraction.ts";
 import { stores } from "./stores.ts";
 import { callCost } from "./pricing.ts";
+
+/** Best-effort read of saved classes (`data/study/classes.json`) so the graph
+ *  snapshot can show academic origins (Semester → Class → Session) alongside
+ *  semantic hierarchy without coupling the graph ledger to courses. */
+function readSavedCourses(): SavedCourseRecord[] {
+	const file = path.join(/* turbopackIgnore: true */ PATHS.data, "study", "classes.json");
+	try {
+		const parsed: unknown = JSON.parse(fs.readFileSync(file, "utf-8"));
+		if (!Array.isArray(parsed)) return [];
+		return parsed.filter(
+			(item): item is SavedCourseRecord =>
+				typeof item === "object" &&
+				item !== null &&
+				typeof (item as Record<string, unknown>).course === "string" &&
+				typeof (item as Record<string, unknown>).semester === "string" &&
+				Array.isArray((item as Record<string, unknown>).sessions) &&
+				(item as { sessions: unknown[] }).sessions.every((s) => typeof (s as { path?: unknown } | null)?.path === "string"),
+		);
+	} catch {
+		return [];
+	}
+}
 
 /**
  * Server-side graph entry for the home view (GET /api/graph). A PURE READ:
@@ -22,7 +45,7 @@ import { callCost } from "./pricing.ts";
 export function graphView(): GraphSnapshot {
 	const organization = stores.sourceOrganizationStore.read();
 	const names = Object.fromEntries(Object.entries(organization.placements).flatMap(([id, p]) => p.name === undefined ? [] : [[id, p.name]]));
-	return graphSnapshot(stores, names);
+	return graphSnapshot(stores, names, readSavedCourses());
 }
 
 /** The graph view's cost surface (GET /api/graph/costs — the 2026-09 cost
@@ -119,5 +142,36 @@ export function deleteGraphNode(nodeId: string): NodeDeleteOutcome {
 		return { ok: false, status: 404, code: "not_found", error: "No such node" };
 	}
 	return { ok: true, stats, graphRevision: graphRevision() };
+}
+
+export type NodeTaxonomyOutcome =
+	| { ok: false; status: 404; code: "not_found"; error: string }
+	| { ok: false; status: 409; code: "extraction_running"; error: string }
+	| { ok: true; taxonomy?: SemanticTaxonomy; graphRevision: number };
+
+/** Update or clear a proposition node's semantic taxonomy (Domain → Discipline
+ *  → Topic → Concept group). Uses the same extraction gate as node deletion so
+ *  an in-flight merge cannot race the ledger rewrite. */
+export function setGraphNodeTaxonomy(
+	nodeId: string,
+	taxonomy: Partial<SemanticTaxonomy> | null,
+): NodeTaxonomyOutcome {
+	if (extractionStatuses().length > 0) {
+		return {
+			ok: false,
+			status: 409,
+			code: "extraction_running",
+			error: "An extraction is running — try again when it finishes",
+		};
+	}
+	const result = updateNodeTaxonomy(stores.graphStore, nodeId, taxonomy);
+	if (!result.found) {
+		return { ok: false, status: 404, code: "not_found", error: "No such node" };
+	}
+	return {
+		ok: true,
+		...(result.taxonomy ? { taxonomy: result.taxonomy } : {}),
+		graphRevision: graphRevision(),
+	};
 }
 

@@ -47,7 +47,8 @@
 }
 
 /* Palette (owner's hexes): main #141414, raised #1C1C1C, edges #434343.
-   Mono chrome = JetBrains Mono; prose = Source Sans 3; titles = CMU Serif.
+   Chrome and titles = Helvetica Neue; prose = Source Sans 3; code = JetBrains
+   Mono. CMU Serif titles are an Appearance option.
    Dark is the default variant (:root) and the `.dark` class on <html>.
    THEMES (theme wave, 2026-11-04): the active theme's colors land as
    inline variables on <html> (app/layout.tsx first paint, then the
@@ -99,6 +100,7 @@
 	--lh-prose-leading: 1.5;
 	/* Markdown heading weight (appearance settings; 900 = the Black cut). */
 	--lh-heading-weight: 900;
+	--font-chrome: "Helvetica Neue", Helvetica, Arial, sans-serif;
 	/* Chat diagrams (Pele): bind to house tokens so dark, light, and custom
 	   themes cascade into SVGs without re-rendering. */
 	--pele-bg: var(--background);
@@ -132,11 +134,11 @@
 }
 
 @theme inline {
-	/* Chrome/code = JetBrains Mono; sans surfaces follow the reading font
+	/* Chrome = Helvetica Neue; code = JetBrains Mono; sans surfaces follow the reading font
 	   (Source Sans 3 by default). The loading-face variables attach in
 	   app/layout.tsx. Keep the sans alias pointed at the RUNTIME prose token,
 	   not the loading face, so font-sans also honors Appearance changes. */
-	--font-ui: var(--font-jetbrains), ui-monospace, SFMono-Regular, monospace;
+	--font-ui: "Helvetica Neue", Helvetica, Arial, sans-serif;
 	--font-mono: var(--font-jetbrains), ui-monospace, SFMono-Regular, monospace;
 	--font-sans: var(--font-prose);
 	/* The modular type ladder — each size carries its own line-height.
@@ -224,7 +226,7 @@ body {
 .lh-transcript-column {
 	--lh-transcript-action-width: calc(var(--spacing) * 9);
 	padding-inline: var(--lh-transcript-action-width);
-	max-width: calc(var(--lh-transcript-max) - 2rem + 2 * var(--lh-transcript-action-width));
+	max-width: calc(var(--lh-transcript-max, 46rem) - 2rem + 2 * var(--lh-transcript-action-width));
 	/* The rail needs visible overflow, but one unbroken word must not
 	   widen the transcript. Code and tables still own their scrollports. */
 	overflow-wrap: anywhere;
@@ -435,14 +437,10 @@ body {
 	overflow-y: auto;
 }
 
-/* Session-name weight (owner, fix wave round 3): with the serif toggle
-   OFF, --font-title resolves to the prose font — Source Sans 3 is loaded
-   as a VARIABLE font, and without an explicit weight the titles render at
-   400, a whisper next to CMU's bold-only face. Request 900: the variable
-   font takes it, and CMU (a single 700 face) snaps to its nearest
-   available weight — the same rendering it already had. */
+/* Titles share the chrome face at medium weight. With the serif toggle on,
+   CMU (a single 700 face) snaps to its only available weight. */
 .font-title {
-	font-weight: 900;
+	font-weight: 500;
 }
 
 .lh-prose :where(strong, b) {
@@ -1275,7 +1273,7 @@ header:has(> [data-right-panel-reveal]:not([hidden])) > [data-top-bar-flow] {
    utilities read these vars; Source Sans 3 remains the default/loading face. */
 @theme {
 	--font-prose: var(--font-sans3), ui-sans-serif, system-ui, sans-serif;
-	--font-title: "lh-cmu", serif;
+	--font-title: "Helvetica Neue", Helvetica, Arial, sans-serif;
 }
 
 /* Card enter (owner round, 2026-10-05): the transcript cards' one-shot

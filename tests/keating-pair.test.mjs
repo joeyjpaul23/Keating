@@ -21,5 +21,9 @@ test(
     const s = await connect(pin);
     const [m] = await once(s, "message");
     assert.match(JSON.parse(m).qr, /^data:image\/png/);
+    // The tablet page imports the merge and label rules it shares with the Mac.
+    const model = await fetch("http://127.0.0.1:4872/board-model.js");
+    assert.equal(model.status, 200);
+    assert.match(await model.text(), /export function mergeBoards/);
   },
 );

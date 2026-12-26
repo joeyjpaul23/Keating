@@ -32,6 +32,8 @@ import type {
 	TurnUsage,
 	NotesSource,
 	PluginSessionKindId,
+	AgentBoardPatch,
+	BoardState,
 } from "./contracts.ts";
 import type { UserSettings } from "./settings.ts";
 import type { Theme, ThemeFile } from "./themes.ts";
@@ -230,6 +232,18 @@ export interface JobStore {
 	 *  route refuses while jobs are still running, so by the time this
 	 *  fires every record is terminal. */
 	deleteJobsForChat(chatId: string): number;
+}
+
+// ─── BoardStore — an agent's access to a session board ─────────────────────
+
+/** Deliberately narrow: agents read the whole board but can only add and
+ *  remove their own marks. The learner's browser writes the file itself. */
+export interface BoardStore {
+	/** The saved board, or null before anyone has drawn. */
+	readBoard(chatId: string): BoardState | null;
+	/** Decide a patch against the current board and write it in the same
+	 *  synchronous step. Returns the new board and the item ids removed. */
+	patchBoard(chatId: string, decide: (state: BoardState | null) => AgentBoardPatch): { state: BoardState; removed: string[] };
 }
 
 // ─── SettingsStore — THE user settings record (settings-storage wave, 2026-09-19) ──

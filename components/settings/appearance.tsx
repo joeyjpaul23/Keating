@@ -96,12 +96,11 @@ export function appearanceVars(
 	// Code surfaces opt in to this token; never change prose or UI shaping.
 	// "normal" permits the font's behavior rather than forcing glyph joining.
 	vars["--lh-code-ligatures"] = a.codeLigatures ? "normal" : "none";
-	// Session names: CMU Serif by default; the toggle swaps the title font
-	// to the prose family — covers chat.tsx + new-session.tsx titles with
-	// zero component edits (they use the .font-title utility).
-	if (!a.sessionNameSerif) vars["--font-title"] = "var(--font-prose)";
-	// The session transcript's maximum width (rem). Absent = Full: the
-	// stylesheet's `none` returns, exactly today's full-width column.
+	// Session names use the chrome face; the toggle swaps in CMU Serif for
+	// every .font-title surface.
+	if (a.sessionNameSerif) vars["--font-title"] = '"lh-cmu", serif';
+	// The session transcript's maximum width (rem). Null = Auto:
+	// the stylesheet's 46rem reading column, which never limits a wide question.
 	if (a.transcriptMaxWidth !== null) vars["--lh-transcript-max"] = `${a.transcriptMaxWidth}rem`;
 	// Markdown heading weight (the emphasis inks ride the theme colors).
 	vars["--lh-heading-weight"] = String(a.mdRendering.headingWeight);

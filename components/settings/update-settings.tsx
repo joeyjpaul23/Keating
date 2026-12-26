@@ -10,13 +10,17 @@ export type UpdateState = {
 	status: "idle" | "checking" | "downloading" | "up-to-date" | "downloaded" | "error" | "disabled";
 	version: string | null;
 	revision: number;
+	/** Built from a local checkout: updates are built on this Mac, not downloaded. */
+	source?: boolean;
 };
 
 export const APP_VERSION = process.env.LH_VERSION ?? "";
 const HOMEPAGE = process.env.LH_HOMEPAGE ?? "";
 export const MANUAL_UPDATE_HINT = "Checking downloads available updates. Downloaded updates install when you quit the app.";
+export const SOURCE_UPDATE_HINT = "Checking builds your latest changes, which takes a few minutes. You can keep working. The finished build installs when you restart or quit the app.";
 export const AUTO_UPDATE_HINT = "Check at startup and every 24 hours. Turning this off does not stop updates already in progress or ready to install.";
 const UPDATE_ERROR = "Couldn’t check for updates. Try again later.";
+const SOURCE_ERROR = "Your changes didn’t build, so the app wasn’t updated. Details are in ~/Library/Caches/Keating-build/update.log.";
 
 /** Subscribe before requesting the snapshot. IPC replies and pushes can
  * cross; a revision prevents an older reply from hiding a newer event.
@@ -47,10 +51,12 @@ export function useUpdateState() {
 export function updateStatusText(state: UpdateState | null): string | null {
 	switch (state?.status) {
 		case "checking": return "Checking for updates…";
-		case "downloading": return state.version ? `Downloading version ${state.version}…` : "Downloading an update…";
-		case "up-to-date": return "No newer version was found at the last check.";
+		case "downloading":
+			if (state.source) return "Building your latest changes…";
+			return state.version ? `Downloading version ${state.version}…` : "Downloading an update…";
+		case "up-to-date": return state.source ? "The app matches your latest changes." : "No newer version was found at the last check.";
 		case "downloaded": return `${state.version ? `Version ${state.version}` : "An update"} is ready. It will install when you quit the app.`;
-		case "error": return UPDATE_ERROR;
+		case "error": return state.source ? SOURCE_ERROR : UPDATE_ERROR;
 		default: return null;
 	}
 }
@@ -89,7 +95,7 @@ export function UpdateSettings({
 				hint={
 					<>
 						{status && <span className="block" role="status" data-testid="update-status">{status}</span>}
-						{active && <span className="block">{MANUAL_UPDATE_HINT}</span>}
+						{active && <span className="block">{state.source ? SOURCE_UPDATE_HINT : MANUAL_UPDATE_HINT}</span>}
 						{releaseNotes && <a href={releaseNotes} target="_blank" rel="noopener noreferrer" className="underline-offset-2 hover:text-foreground hover:underline" data-testid="release-notes">Release notes</a>}
 					</>
 				}
@@ -98,7 +104,7 @@ export function UpdateSettings({
 					<Button type="button" size="xs" className="cursor-pointer" data-testid="update-restart" onClick={() => window.lh?.installUpdate?.()}>Restart</Button>
 				) : (
 					<Button type="button" size="xs" variant="outline" className="cursor-pointer disabled:cursor-not-allowed" data-testid="update-check" disabled={busy} aria-busy={busy} onClick={check}>
-						{busy && <BrailleSpinner label={state.status === "downloading" ? "Downloading update" : "Checking for updates"} />}
+						{busy && <BrailleSpinner label={state.status === "downloading" ? (state.source ? "Building update" : "Downloading update") : "Checking for updates"} />}
 						Check for updates
 					</Button>
 				))}

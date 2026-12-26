@@ -25,6 +25,8 @@
 		"desktop:dev": "concurrently -k \"npm run dev\" \"LH_DEV_URL=http://localhost:3000 electron .\"",
 		"dev:fresh": "bash scripts/dev-fresh.sh",
 		"desktop:dist": "rm -rf dist .next/standalone && npm run build && node scripts/smoke-provider-runtime.mjs && node scripts/build-server.mjs && node scripts/smoke-server.mjs && DEVELOPER_DIR=${DEVELOPER_DIR:-/Applications/Xcode.app/Contents/Developer} APPLE_KEYCHAIN_PROFILE=LH_NOTARY APPLE_TEAM_ID=JS6XN22HY6 electron-builder --mac --arm64",
+		"desktop:build": "node scripts/desktop-source.mjs build",
+		"desktop:install": "node scripts/desktop-source.mjs install",
 		"board:pair": "node scripts/board-pair.mjs",
 		"ipad": "node scripts/ipad.mjs"
 	},
@@ -48,6 +50,7 @@
 		"class-variance-authority": "^0.7.1",
 		"clsx": "^2.1.1",
 		"cmdk": "^1.1.1",
+		"d3-contour": "^4.0.2",
 		"d3-force": "^3.0.0",
 		"d3-selection": "^3.0.0",
 		"d3-shape": "^3.2.0",
@@ -97,6 +100,7 @@
 	"devDependencies": {
 		"@next/eslint-plugin-next": "^16.4.6",
 		"@tailwindcss/postcss": "^4.3.3",
+		"@types/d3-contour": "^3.0.6",
 		"@types/html-to-text": "^9.0.4",
 		"@types/node": "^24.0.0",
 		"@types/qrcode": "^1.5.6",

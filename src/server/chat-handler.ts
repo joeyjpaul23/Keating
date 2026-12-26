@@ -1024,6 +1024,7 @@ export async function handleChatInput(
 					{
 						chatId,
 						chatStore: stores.chatStore,
+						board: stores.boardStore,
 						// TARGET VALIDATION (owner round 9): the practice tools read the
 						// WHOLE graph fresh per pose — targets validate against every
 						// proposition, not just the session's picks (pickless sessions
@@ -1053,6 +1054,7 @@ export async function handleChatInput(
 						chatStore: stores.chatStore,
 						jobStore: stores.jobStore,
 						spawn: (job, input) => void jobRunner.runJob(job.id, input, canUseSession, sessionSignal),
+						board: stores.boardStore,
 						// The registry drop's signal (2026-09-20): no live engine
 						// = no research tool in the teacher's registry.
 						searchAvailable,

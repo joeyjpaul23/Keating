@@ -51,6 +51,7 @@ import type {
 	ProvenancePoint,
 	SessionCheckpoint,
 } from "../core/contracts.ts";
+import { isSemanticTaxonomy } from "../core/semantic-hierarchy.ts";
 import type { GraphStore } from "../core/ports.ts";
 
 // ─── JSONL primitives (store/jsonl.ts) under the graph-family stamp ─────────
@@ -84,6 +85,7 @@ const isGraphNode = (v: unknown): v is GraphNode =>
 	isString(v.statement) &&
 	Array.isArray(v.aliases) &&
 	v.aliases.every(isString) &&
+	(v.taxonomy === undefined || isSemanticTaxonomy(v.taxonomy)) &&
 	isString(v.createdAt) &&
 	Array.isArray(v.provenance) &&
 	v.provenance.every(isProvenancePoint);

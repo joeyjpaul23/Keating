@@ -106,8 +106,8 @@ export async function ingest(
   )
     throw Error("Unsupported format");
   await mkdir(dir, { recursive: true });
-  const path = join(dir, "source" + ext),
-    textPath = join(dir, "content.txt");
+  const path = join(/* turbopackIgnore: true */ dir, "source" + ext),
+    textPath = join(/* turbopackIgnore: true */ dir, "content.txt");
   let text = "";
   if (!file) {
     const u = new URL(url),
@@ -133,7 +133,7 @@ export async function ingest(
       );
       const captions = (await readdir(dir)).find((f) => f.endsWith(".vtt"));
       if (!captions) throw Error("No English captions available");
-      text = await readFile(join(dir, captions), "utf8");
+      text = await readFile(join(/* turbopackIgnore: true */ dir, captions), "utf8");
     } else text = await page(u);
   } else {
     await writeFile(path, new Uint8Array(await file.arrayBuffer()), {
@@ -168,7 +168,7 @@ export async function ingest(
         ],
         dir,
       );
-      text = await readFile(join(dir, "transcript.txt"), "utf8");
+      text = await readFile(join(/* turbopackIgnore: true */ dir, "transcript.txt"), "utf8");
     } else if (/\.(pdf|png|jpe?g|webp|gif)$/.test(ext))
       return { id, name, path, ext };
     else {

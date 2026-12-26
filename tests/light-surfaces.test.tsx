@@ -10,7 +10,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { readFileSync } from "node:fs";
 import { confidenceRailStyle } from "../components/confidence-rail.tsx";
 import { MERMAID_FONT_SIZE, PELE_RENDER_OPTIONS, renderMermaid } from "../components/mermaid-render.ts";
-import { CLUSTER_LIGHTNESS } from "../components/graph-canvas.ts";
+import { GROUP_COLORS } from "../components/cluster-geometry.ts";
 import { LhMark } from "../components/lh-mark.tsx";
 
 describe("confidence rail", () => {
@@ -53,19 +53,34 @@ describe("chat diagrams (pele)", () => {
 	});
 });
 
-describe("graph clusters", () => {
-	it("dark keeps today's lightness; light darkens rings and labels", () => {
-		assert.deepEqual(CLUSTER_LIGHTNESS.dark, { ring: 60, label: 78 });
-		assert.ok(CLUSTER_LIGHTNESS.light.ring < CLUSTER_LIGHTNESS.dark.ring);
-		assert.ok(CLUSTER_LIGHTNESS.light.label < CLUSTER_LIGHTNESS.dark.label);
+describe("graph group colors", () => {
+	const luminance = (hex: string) => {
+		const [r, g, b] = [1, 3, 5].map((at) => {
+			const c = Number.parseInt(hex.slice(at, at + 2), 16) / 255;
+			return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+		});
+		return 0.2126 * r! + 0.7152 * g! + 0.0722 * b!;
+	};
+	it("every group name reads on its page (4.5:1)", () => {
+		const page = { dark: luminance("#131313"), light: luminance("#f5f1e8") };
+		for (const mode of ["dark", "light"] as const) {
+			for (const color of GROUP_COLORS[mode]) {
+				const l = luminance(color);
+				const ratio = (Math.max(l, page[mode]) + 0.05) / (Math.min(l, page[mode]) + 0.05);
+				assert.ok(ratio >= 4.5, `${mode} ${color}: ${ratio.toFixed(2)}`);
+			}
+		}
 	});
 });
 
 describe("LH mark", () => {
-	it("the ring follows the strong line ink; the spiral gray stays", () => {
+	it("the ringed planet follows the strong line ink; the ring gap is the page", () => {
 		const html = renderToStaticMarkup(<LhMark />);
-		assert.equal((html.match(/fill:var\(--lh-line-strong\)/g) ?? []).length, 2);
+		assert.ok(html.includes("fill:var(--lh-line-strong)"));
+		assert.ok(html.includes("stroke:var(--lh-line-strong)"));
+		assert.ok(html.includes("fill:var(--background)"));
 		assert.ok(!html.includes("#fff"));
-		assert.ok(html.includes("rgb(148,148,148)"));
+		assert.ok(html.includes('viewBox="0 0 256 256"'));
+		assert.ok(html.includes("M22 131c0-17 47-31 106-31s106 14 106 31"));
 	});
 });

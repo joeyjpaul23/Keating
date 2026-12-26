@@ -8,7 +8,7 @@ The first implementation uses the existing prober assessment, plan and transcrip
 
 ## Study workspace
 
-Run `npm run desktop:dev` for the development shell, or `npm run dev` for localhost. Configure models on the Mac. Work in this branch uses the same local Next development server for the desktop and paired tablet. The packaged Electron server has its own authentication and does not accept iPad pairing through this script.
+Run `npm run desktop:install` for the Mac app, which then updates itself from this checkout ([details](desktop-release.md#your-own-mac-app-updated-from-this-checkout)). Run `npm run desktop:dev` for the development shell, or `npm run dev` for localhost. Configure models on the Mac. Work in this branch uses the same local Next development server for the desktop and paired tablet. The packaged Electron server has its own authentication and does not accept iPad pairing through this script.
 
 ### Teaching and review
 
@@ -34,12 +34,36 @@ Board uses a fixed 1100-unit width and extends downward. Mouse and Pencil draw a
 ### iPad
 
 - Full learning UI — start the local development app, then run `npm run ipad` on a trusted private network with OpenSSL available. Scan the single-use QR. The server creates a temporary self-signed TLS certificate. Verify the SHA-256 fingerprint displayed on the Mac against the certificate before proceeding. If you cannot verify it, stop. Do not share the QR. Pairing grants access to the study records and can spend model credits. Provider and key management remain on the Mac. The gateway expires after four hours or stops with Ctrl+C. Use one device at a time for editing a given board in this mode.
-- Companion mode — run `npm run board:pair` on the Mac. Open Board, choose Pair iPad, enter the terminal code and scan the QR. The board-only relay uses unencrypted HTTP/WebSocket on port 4872. Use only on trusted Wi-Fi. Keep the host board mounted. The tablet retries dropped connections while the host remains up. Changes made offline may be lost on reconnect. The relay ends on host disconnect or Ctrl+C. Message size is capped at 16 MiB.
+- Companion mode — run `npm run board:pair` on the Mac. Open Board, choose Pair iPad, enter the terminal code and scan the QR. The board-only relay uses unencrypted HTTP/WebSocket on port 4872. Use only on trusted Wi-Fi. Keep the host board mounted. The tablet retries dropped connections while the host remains up and merges what was drawn on either side when it returns. Reloading the tablet page before it reconnects loses its unsent marks. A relay started before the agent board vocabulary must be restarted, because the page now loads one more file. The relay ends on host disconnect or Ctrl+C. Message size is capped at 16 MiB.
 
 ### Data and verification
 
-Study files live under the configured data directory in study/. Back up the entire data directory, including chats and graph, together. Older browser classes, references and IndexedDB boards migrate on first use where no server copy exists. Local board storage remains a fallback. A stale write is rejected. Preserve conflicting work before reloading. Removing a chat or reference does not delete archived files. Absolute paths in older prompts may need updating after moving computers.
+Study files live under the configured data directory in study/. Back up the entire data directory, including chats and graph, together. Older browser classes, references and IndexedDB boards migrate on first use where no server copy exists. Local board storage remains a fallback. A stale write is rejected. The board then fetches the newer copy, merges by item and saves again. Class and reference lists do not merge, so preserve conflicting work there before reloading. Removing a chat or reference does not delete archived files. Absolute paths in older prompts may need updating after moving computers.
 
-Physical Pencil and Safari testing and live tutoring still require the owner's device and model connection. Check a confident misconception, a fresh transfer problem, and recall after a delay. The homepage, broader visual redesign and agent drawing commands remain separate work.
+### Knowledge graph semantic hierarchy
+
+Propositions carry an optional 4-level conceptual taxonomy (`domain`, `discipline`, `topic`, `conceptGroup`) above the proposition's short headword (`name`) and full statement. The extractor assigns canonical textbook terminology describing the subject matter itself, never course codes or lecture numbers, and is shown the paths already in the graph so sources reuse them. Zooming smoothly transitions through all 5 levels (Domain → Discipline → Topic → Concept group → Proposition), with a top-left zoom-level bar and a dual **Hierarchy** drawer (**Concepts** vs **Classes**). Academic context (`Semester › Class › Session`, read from saved classes) stays separate from semantic taxonomy so concepts learned across multiple courses link to the same underlying node. Legacy untagged nodes fall back cleanly to birth-session clusters and can be categorized inline from any node's detail card (`PUT /api/graph/nodes/[id]/taxonomy`).
+
+Physical Pencil and Safari testing and live tutoring still require the owner's device and model connection. Check a confident misconception, a fresh transfer problem, and recall after a delay.
+
+### Agent board vocabulary
+
+The teacher and the practice agent can use the session board. The prober and free sessions cannot. There is no freehand tool: every mark is a label, shape, arrow, set of axes with curves, or picture.
+
+- `board_look` returns a picture with coordinates along its edges, the rows of handwriting, and the ids of figures and images.
+- `board_draw` places a structured figure below everything on the board, or at given coordinates. It refuses to cover existing work unless told to overlap. `replaces` revises one of the agent's own figures.
+- `board_ask` places a prompt over a dashed work area holding a partial figure. The learner draws on it and attaches the result to the question or problem posed in the same reply. The attached picture includes the whole work area.
+- `board_point` boxes, underlines or points at a region or item, with a callout placed on clear paper.
+- `board_clear` removes the agent's own marks.
+
+Every agent mark carries `author: "agent"` and a group id. Items without an author are the learner's. Agents write through `src/store/board.ts`, which accepts only additions and removals of agent marks, so no tool call can change what the learner drew. The learner can move or clear the tutor's marks. The eraser skips them, and Clear tutor marks removes them all at once.
+
+An agent write announces `board-changed`. An open board fetches the file and merges it by item id with whatever is being drawn, including the undo history, and scrolls to the new marks only when no one has written for a few seconds. A closed board shows a dot on its button. It never opens by itself. A card in the lecture opens the board at the marks. The Mac passes agent marks on to a paired iPad through the companion relay. The merge and label rules are one file, `public/board/board-model.js`, shared by the page, the tablet and the server.
+
+Labels take inline LaTeX with Greek, operators, scripts, fractions, roots and vectors. Environments such as matrices are refused with a message to the model. When to use the board is prompt guidance in `teacher/57-board.md` and `practice/20-board.md`, and saved prompt overrides may supersede it. Still to check with the owner's device and model: how well a live tutor locates a step in real handwriting, and drawing on a scaffold with Pencil.
+
+### Interface
+
+Home is the knowledge graph. The sidebar lists classes by semester, a class opens its lectures, and opening a lecture closes the sidebar. The lecture names its class in the top bar as the way back. Chrome and titles use Helvetica Neue, teaching prose uses Source Sans 3, and code uses JetBrains Mono. Lecture text keeps a 46rem column unless Appearance sets a width; questions may still widen. The board sits beside the lecture above 1000px and covers it below that. One board panel serves the composer, question and problem docks. Attachments are always drawn on white, whatever the theme. No glows: the current plan step has a second outline. Graph groups each get a distinct matte color across their nodes, chains and outline, with a gap between neighbors; links between groups stay neutral.
 
 Keep the LearnHarness history, NOTICE and AGPL-3.0-only license. Never commit account credentials or study data.

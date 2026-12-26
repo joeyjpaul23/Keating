@@ -62,6 +62,15 @@ export interface ServerEvents {
     "side-chats-changed": {
         chatId: string;
     };
+    "board-changed": {
+        chatId: string;
+        focus?: [
+            number,
+            number,
+            number,
+            number
+        ];
+    };
     "plugins-changed": {
         communityEnabled?: boolean;
     };
@@ -92,6 +101,9 @@ export interface ServerEvents {
 - ["compaction-changed".running](#serverevents-compaction-changedrunning)
 - ["side-chats-changed"](#serverevents-side-chats-changed)
 - ["side-chats-changed".chatId](#serverevents-side-chats-changedchatid)
+- ["board-changed"](#serverevents-board-changed)
+- ["board-changed".chatId](#serverevents-board-changedchatid)
+- ["board-changed".focus](#serverevents-board-changedfocus)
 - ["plugins-changed"](#serverevents-plugins-changed)
 - ["plugins-changed".communityEnabled](#serverevents-plugins-changedcommunityenabled)
 - ["plugin-message"](#serverevents-plugin-message)
@@ -240,6 +252,41 @@ GET /api/chats/:id/side-chats. Closing never deletes it.
 
 ```ts
 chatId: string;
+```
+
+### ServerEvents "board-changed"
+
+An agent added or removed marks on a session's board. Notify-then-fetch:
+an open board refetches and merges. `focus` is [left, top, right,
+bottom] of the new marks; absent when marks were only removed.
+
+```ts
+"board-changed": {
+    chatId: string;
+    focus?: [
+        number,
+        number,
+        number,
+        number
+    ];
+};
+```
+
+### ServerEvents "board-changed".chatId
+
+```ts
+chatId: string;
+```
+
+### ServerEvents "board-changed".focus
+
+```ts
+focus?: [
+    number,
+    number,
+    number,
+    number
+];
 ```
 
 ### ServerEvents "plugins-changed"

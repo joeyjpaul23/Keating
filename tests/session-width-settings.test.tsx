@@ -18,7 +18,7 @@ import { InteractionLayersProvider } from "../components/interaction-layers.tsx"
 
 (globalThis as Record<string, unknown>).React = React;
 
-it("factory: transcript width Full (absent), adaptive question layout ON", () => {
+it("factory: transcript width Auto (absent), adaptive question layout ON", () => {
 	assert.equal(FACTORY_SETTINGS.appearance.transcriptMaxWidth, null);
 	assert.equal(FACTORY_SETTINGS.appearance.adaptiveQuestions, true);
 	for (const appearance of [undefined, {}, { proseFontSize: 20 }]) {
@@ -44,7 +44,7 @@ it("valid widths: even rem steps 46-120; writes round-trip through parse, saniti
 	}
 });
 
-it("invalid widths/toggles are rejected on save and dropped on read (= Full / on)", () => {
+it("invalid widths/toggles are rejected on save and dropped on read (= Auto / on)", () => {
 	for (const value of [44, 47, 122, 64.5, 0, -46, null, "80", "Full", [], {}, Number.NaN, Infinity]) {
 		assert.equal(isTranscriptMaxWidth(value), false, String(value));
 		const parsed = parseAppearanceSettingsBody({ transcriptMaxWidth: value });
@@ -60,7 +60,7 @@ it("invalid widths/toggles are rejected on save and dropped on read (= Full / on
 	}
 });
 
-it("the appearance mapping sets the transcript variable only when capped", () => {
+it("the appearance mapping sets the transcript variable only when chosen", () => {
 	const full = appearanceVars(resolveAppearance(undefined), DEFAULT_THEME);
 	assert.equal("--lh-transcript-max" in full, false);
 	const capped = appearanceVars(resolveAppearance({ transcriptMaxWidth: 64 }), DEFAULT_THEME);
@@ -85,12 +85,12 @@ it("session inline code, math and glued punctuation share a bounded box, except 
 });
 
 it("labels: px at 16px per rem, or Full", () => {
-	assert.equal(transcriptWidthLabel(null), "Full");
+	assert.equal(transcriptWidthLabel(null), "Auto");
 	assert.equal(transcriptWidthLabel(46), "736px");
-	assert.equal(transcriptWidthLabel(120), "1920px");
+	assert.equal(transcriptWidthLabel(120), "Full");
 });
 
-it("Appearance rows: the slider commits on release (Full = absent) and the toggle writes adaptiveQuestions", async () => {
+it("Appearance rows: the slider commits on release and the toggle writes adaptiveQuestions", async () => {
 	const dom = parseHTML(`<!doctype html><html><body><div id="root"></div></body></html>`);
 	const { document } = dom;
 	const previous = new Map<string, PropertyDescriptor | undefined>();
@@ -122,16 +122,16 @@ it("Appearance rows: the slider commits on release (Full = absent) and the toggl
 	try {
 		await act(async () => root.render(<InteractionLayersProvider><AppearanceProvider initialAppearance={{ proseFontSize: 20 }} initialTheme={DEFAULT_THEME}><Panel /></AppearanceProvider></InteractionLayersProvider>));
 		assert.equal(slider().getAttribute("min"), "46");
-		assert.equal(slider().getAttribute("max"), "122", "one step past 120rem is Full");
+		assert.equal(slider().getAttribute("max"), "120", "the last step is Full");
 		assert.equal(slider().getAttribute("step"), "2");
-		assert.equal(label(), "Full");
+		assert.equal(label(), "Auto");
 		await release(64);
 		assert.deepEqual(writes.at(-1), { proseFontSize: 20, transcriptMaxWidth: 64 });
 		assert.equal(document.documentElement.style.getPropertyValue("--lh-transcript-max"), "64rem");
 		assert.equal(label(), "1024px");
-		await release(122);
-		assert.equal("transcriptMaxWidth" in JSON.parse(JSON.stringify(writes.at(-1))), false, "Full is absence");
-		assert.equal(document.documentElement.style.getPropertyValue("--lh-transcript-max"), "", "the stale cap is removed");
+		await release(120);
+		assert.equal(writes.at(-1)?.transcriptMaxWidth, 120);
+		assert.equal(document.documentElement.style.getPropertyValue("--lh-transcript-max"), "120rem");
 		assert.equal(label(), "Full");
 		assert.equal(toggle().getAttribute("aria-checked"), "true");
 		await act(async () => toggle().click());

@@ -1,34 +1,20 @@
-import { PATHS } from "../../../../config.ts";
-import { writeFileAtomicSync } from "../../../../src/store/atomic-write.ts";
-import { mkdirSync, readFileSync, existsSync } from "node:fs";
-import { join } from "node:path";
-import { createHash } from "node:crypto";
+import { MAX_STUDY_BYTES, readStudy, studyFile, studyTag, writeStudy } from "@/src/server";
 type Context = { params: Promise<{ key: string }> };
-const dir = join(/* turbopackIgnore: true */ PATHS.data, "study");
 async function resolve(ctx: Context) {
-  const { key } = await ctx.params;
-  return /^(classes|references|reviews|board-[\w-]{1,128})$/.test(key)
-    ? join(/* turbopackIgnore: true */ dir, key + ".json")
-    : null;
-}
-function read(file: string) {
-  return existsSync(file) ? readFileSync(file, "utf8") : "null";
-}
-function tag(raw: string) {
-  return '"' + createHash("sha256").update(raw).digest("hex") + '"';
+  return studyFile((await ctx.params).key);
 }
 function reply(raw: string) {
   return new Response(raw, {
     headers: {
       "Content-Type": "application/json",
       "Cache-Control": "no-store",
-      ETag: tag(raw),
+      ETag: studyTag(raw),
     },
   });
 }
 export async function GET(_: Request, ctx: Context) {
   const file = await resolve(ctx);
-  return file ? reply(read(file)) : new Response(null, { status: 404 });
+  return file ? reply(readStudy(file)) : new Response(null, { status: 404 });
 }
 export async function PUT(req: Request, ctx: Context) {
   const file = await resolve(ctx);
@@ -36,22 +22,20 @@ export async function PUT(req: Request, ctx: Context) {
   if (req.headers.get("content-type") !== "application/json")
     return new Response(null, { status: 415 });
   const raw = await req.text();
-  if (Buffer.byteLength(raw) > 16 * 1024 * 1024)
+  if (Buffer.byteLength(raw) > MAX_STUDY_BYTES)
     return new Response(null, { status: 413 });
+  const { key } = await ctx.params;
   try {
     const value = JSON.parse(raw);
-    if (
-      !Array.isArray(
-        (await ctx.params).key.startsWith("board-") ? value.items : value,
-      )
-    )
+    if (!Array.isArray(key.startsWith("board-") ? value.items : value))
       throw Error();
   } catch {
     return new Response(null, { status: 400 });
   }
-  if (req.headers.get("if-match") !== tag(read(file)))
+  // No await from here on: an agent writes the same board file (see
+  // src/store/board.ts), so the check and the write must be one step.
+  if (req.headers.get("if-match") !== studyTag(readStudy(file)))
     return new Response(null, { status: 412 });
-  mkdirSync(dir, { recursive: true });
-  writeFileAtomicSync(file, raw, { mode: 0o600 });
+  writeStudy(file, raw);
   return reply(raw);
 }

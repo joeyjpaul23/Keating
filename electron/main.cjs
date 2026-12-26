@@ -35,6 +35,7 @@ const { attachSubscriptionChild, subscriptionControl } = require("./subscription
 const { desktopAPIHeaders } = require("./desktop-api.cjs");
 const { repointDesktopEntries } = require("./desktop-entry.cjs");
 const { registerUIPreferences } = require("./ui-preferences.cjs");
+const { readSourceBuild, createSourceUpdater } = require("./source-updates.cjs");
 const { openWebSubscriptionBrowser } = require("./web-subscription-browser.cjs");
 const { randomBytes } = require("node:crypto");
 const { spawn } = require("node:child_process");
@@ -230,6 +231,7 @@ function log(line) {
 }
 
 function startServer(port) {
+	const sourceBuild = readSourceBuild(process.resourcesPath);
 	return new Promise((resolve, reject) => {
 		const child = spawn(
 			process.execPath,
@@ -242,6 +244,9 @@ function startServer(port) {
 				cwd: path.dirname(serverEntry()),
 				env: {
 					...process.env,
+					// Finder starts apps with a bare PATH. Study import runs yt-dlp
+					// and uv, so a source build uses the PATH it was installed with.
+					...(sourceBuild ? { PATH: sourceBuild.path } : {}),
 					ELECTRON_RUN_AS_NODE: "1",
 					NODE_ENV: "production",
 					PORT: String(port),
@@ -499,7 +504,7 @@ function reportUpdateStatus(status, version = null) {
 	try {
 		// A later check/error must not hide an update already staged for quit.
 		if (updateState.status === "downloaded" && status !== "downloaded") return;
-		updateState = { status, version: typeof version === "string" ? version : null, revision: updateState.revision + 1 };
+		updateState = { ...updateState, status, version: typeof version === "string" ? version : null, revision: updateState.revision + 1 };
 		for (const win of BrowserWindow.getAllWindows()) {
 			try {
 				win.webContents.send("lh:update-status", updateState);
@@ -561,14 +566,21 @@ function setupAutoUpdater() {
 		reportUpdateStatus("disabled");
 		return;
 	}
+	const sourceBuild = readSourceBuild(process.resourcesPath);
 	try {
-		autoUpdater = require("electron-updater").autoUpdater;
+		// Built from the owner's checkout: update from there, never from the
+		// upstream release feed (source-updates.cjs).
+		autoUpdater = sourceBuild ? createSourceUpdater(sourceBuild, { app }) : require("electron-updater").autoUpdater;
 	} catch (err) {
 		log(`auto-update: electron-updater unavailable (${err?.message ?? err}) — updates disabled`);
 		reportUpdateStatus("disabled");
 		return;
 	}
-	const feed = process.env.LH_UPDATE_FEED;
+	if (sourceBuild) {
+		updateState = { ...updateState, source: true };
+		log(`auto-update: source build of ${sourceBuild.root}`);
+	}
+	const feed = sourceBuild ? null : process.env.LH_UPDATE_FEED;
 	if (feed) {
 		autoUpdater.setFeedURL({ provider: "generic", url: feed });
 		log(`auto-update: LH_UPDATE_FEED override → ${feed}`);

@@ -1,6 +1,7 @@
 import type { GraphChain, GraphNode, Position } from "./contracts.ts";
 import { incrementalLayout } from "./layout.ts";
 import { attachImpToCommunities, birthSessionPartition } from "./session-clusters.ts";
+import { attachImpToSemanticClusters, buildSemanticClusters, semanticLayoutCommunities } from "./semantic-hierarchy.ts";
 import { deriveView, getGraph } from "./graph.ts";
 
 /**
@@ -33,18 +34,17 @@ export function settleGraphLayout(graphStore: {
 	if (graph.nodes.length === 0) return;
 	const view = deriveView(graph);
 	const previous = new Map(Object.entries(graphStore.readPositions()));
-	// The cluster partition for the centroid pull: the SAME birth-session
-	// partition the snapshot renders (derived from provenance on read —
-	// core/session-clusters.ts, wave 7) — one cluster concept everywhere.
-	// PROPOSITIONS ONLY (owner, 2026-09-30): implication nodes never
-	// partition; the stored world clusters, its image follows.
-	const communities = birthSessionPartition(graph.nodes);
-	// The SAME imp-node assignment the snapshot renders (majority among
-	// premises' births — core/session-clusters.ts): the resting ledger and
-	// the live sim must agree on where bundles belong, or the first live
-	// tick would fight the settle. Unfiltered here (settle pulls every
-	// community, hulls are a canvas-only concern).
-	attachImpToCommunities(communities, graph.nodes, graph.chains);
+	// The cluster partition for the centroid pull: semantic groups where
+	// propositions carry a taxonomy, their birth session otherwise. Derived
+	// implication nodes follow their premises in both partitions, and the
+	// live sim builds the SAME communities (semanticLayoutCommunities) — or
+	// the first live tick would fight the settle. Unfiltered here (settle
+	// pulls every community, hulls are a canvas-only concern).
+	const sessions = birthSessionPartition(graph.nodes);
+	attachImpToCommunities(sessions, graph.nodes, graph.chains);
+	const semantic = buildSemanticClusters(graph.nodes);
+	attachImpToSemanticClusters(semantic, graph.nodes, graph.chains);
+	const communities = semanticLayoutCommunities(semantic, sessions);
 	const next = incrementalLayout(view.nodes, view.edges, previous, {
 		clusters: communities,
 		logicalEdges: view.logicalEdges,

@@ -35,9 +35,9 @@
  *   - Hover: a soft glow halo in the node's own color at a constant
  *     radius, opacity cross-faded ~180ms with the name brightening on
  *     the same factor; the whole halo is hit-testable (picking pad).
- *   - Cluster hulls (vision §1): soft layered translucent fills + a
- *     dashed boundary per cluster, stable hue from the cluster id; the
- *     region label at the centroid fades in over the exact zoom span
+ *   - Cluster territories: a flat tint inside a thin outline, with a gap
+ *     between neighbors; nodes and inner edges share the group's color. The
+ *     region label above the group fades in over the exact zoom span
  *     node labels fade out (THE single zoom control) — and is
  *     toggleable in the settings panel (hulls always draw).
  *   - The persisted labelZoom setting keeps sigma's camera-ratio
@@ -71,10 +71,13 @@ import { NotesImportControl, NotesImportErrors, NotesImportNotices, useNotesImpo
 import { PluginGraphActions } from "@/components/plugin-chrome";
 import { SettingsSlider as SettingSlider, ThinSelect } from "@/components/settings/controls";
 import Link from "next/link";
-import { FileTextIcon, ListTreeIcon, Loader2Icon, SearchIcon, SettingsIcon, WaypointsIcon } from "lucide-react";
-import { graphFolderIds, graphFolderVisibleIds, incrementalLayout, propositionSessionHref, type GraphCostSummary, type GraphNode, type GraphSnapshot } from "@/src/core";
+import { FileTextIcon, GraduationCapIcon, ListTreeIcon, Loader2Icon, SearchIcon, SettingsIcon } from "lucide-react";
+import { LhMark } from "./lh-mark";
+import { formatTaxonomyPath, graphFolderIds, graphFolderVisibleIds, incrementalLayout, propositionSessionHref, type GraphCostSummary, type GraphNode, type GraphSnapshot, type SemanticZoomLevel } from "@/src/core";
 import { planCostLabel } from "@/components/usage-format";
-import { CLUSTER_LIGHTNESS, GraphCanvasRenderer, type GraphRenderSettings } from "./graph-canvas.ts";
+import { GROUP_COLORS } from "./cluster-geometry.ts";
+import { GraphCanvasRenderer, type GraphRenderSettings } from "./graph-canvas.ts";
+import { GraphHierarchyPanel, NodeTaxonomySection, SemanticZoomBar } from "./graph-hierarchy-panel";
 import { useAppearance } from "@/components/settings/appearance";
 import { usePopoverDismiss } from "@/components/popover-dismiss";
 import { INTERACTION_LAYER_Z_BASE } from "@/components/host-dialog";
@@ -120,8 +123,8 @@ import {
 } from "@/src/core";
 
 /** The uniform node look (no state classes — canvas wants hex, not oklch):
- *  the accent color, until the state model lands. */
-const NODE_COLOR_TOKEN = "--primary";
+ *  use the reading ink so theme accents never flood the graph. */
+const NODE_COLOR_TOKEN = "--foreground";
 
 /** Per-device graph camera persistence (zoom+pan view state). v1 in the
  *  key: the stored shape is the renderer's d3 transform {k, x, y}. */
@@ -136,13 +139,16 @@ type RenderSettings = GraphRenderSettings;
 
 /**
  * Pure filter predicate for the search panel: a node is visible when the
- * query is empty or matches its name or statement (case-insensitive).
- * Exported for tests; the visibility feed just consumes its verdict.
+ * query is empty or matches its name, statement, or semantic taxonomy
+ * path (case-insensitive). Exported for tests; the visibility feed just
+ * consumes its verdict.
  */
-export function isNodeVisible(node: Pick<GraphNode, "name" | "statement">, query: string): boolean {
+export function isNodeVisible(node: Pick<GraphNode, "name" | "statement" | "taxonomy">, query: string): boolean {
 	const q = query.trim().toLowerCase();
 	if (!q) return true;
-	return node.name.toLowerCase().includes(q) || node.statement.toLowerCase().includes(q);
+	if (node.name.toLowerCase().includes(q) || node.statement.toLowerCase().includes(q)) return true;
+	const tax = formatTaxonomyPath(node.taxonomy);
+	return tax.length > 0 && tax.toLowerCase().includes(q);
 }
 
 /** Search alone retains its existing behavior. With an active folder filter,
@@ -611,6 +617,23 @@ function GraphSettingsControl({
 							    the Background colors switch above — labels follow
 							    their own clusterLabels toggle. Size is screen px
 							    (constant at any zoom, unlike node labels). */}
+							<div className="flex items-center justify-between gap-2 text-[11px] text-muted-foreground">
+								<span>Grouping</span>
+								<ThinSelect
+									ariaLabel="Cluster grouping"
+									value={settings.clusterMode ?? "semantic"}
+									options={[
+										{ value: "semantic", label: "Semantic hierarchy" },
+										{ value: "session", label: "Origin (sessions)" },
+									]}
+									onChange={(value) =>
+										changeSettings((cur) => ({
+											...cur,
+											clusterMode: value === "session" ? "session" : "semantic",
+										}))
+									}
+								/>
+							</div>
 							<label className="flex cursor-pointer items-center justify-between text-[11px] text-muted-foreground">
 								<span>Cluster labels</span>
 								<input
@@ -893,13 +916,12 @@ const NODE_CARD_TYPE = "[--font-prose:var(--font-ui)] " +
 /** The empty graph keeps the first action clear without zero-valued statistics. */
 export function GraphEmptyState() {
 	return (
-		<div className="flex h-full w-full items-center justify-center px-4">
+		<div className="k-graph-empty flex h-full w-full items-center justify-center px-4">
 			<div className="flex flex-col items-center gap-3 text-center text-muted-foreground">
-				<WaypointsIcon className="size-10 opacity-40" strokeWidth={1.25} />
-				<div className="text-lg font-medium text-foreground">Knowledge graph</div>
+				<LhMark className="k-empty-mark size-20" />
+				<h1 className="text-foreground">Nothing mapped yet</h1>
 				<div className="max-w-sm text-sm">
-					<p>Start a session to begin learning.</p>
-					<p className="mt-1 text-xs">Attach your material with the paperclip or drag and drop.</p>
+					<p>Each lecture adds the ideas you worked through and how they connect.</p>
 				</div>
 			</div>
 		</div>
@@ -988,6 +1010,8 @@ export function GraphView({
 
 	// Search panel state: the query text + the settings section toggle.
 	const [query, setQuery] = useState("");
+	const [zoomLevel, setZoomLevel] = useState<SemanticZoomLevel>(3);
+	const [hierarchyOpen, setHierarchyOpen] = useState(false);
 	// Surface-scoped Find: the chains overlay owns it while open.
 	const searchInputRef = useRef<HTMLInputElement>(null);
 	// Render settings: SERVER-persisted (data/render-settings.json via
@@ -1410,6 +1434,7 @@ export function GraphView({
 						body: JSON.stringify(positions),
 					}).catch((err) => console.error("[graph] positions commit failed", err));
 				},
+				onZoomLevelChange: (level) => setZoomLevel(level),
 			},
 			initialCamera,
 		);
@@ -1453,17 +1478,20 @@ export function GraphView({
 			logicalEdges: snapshot.logicalEdges.map((e) => ({ from: e.from, to: e.to })),
 			impLinks: snapshot.impLinks,
 			clusters: snapshot.clusters.map((c) => ({ id: c.id, label: c.label, members: c.members })),
+			semanticClusters: snapshot.semanticClusters,
+			clusterMode: settings.clusterMode ?? "semantic",
 			colors: {
 				node: tokenHex(NODE_COLOR_TOKEN),
 				edge: tokenHex("--muted-foreground"),
 				label: tokenHex("--muted-foreground"),
 				hoverText: tokenHex("--foreground"),
-				clusterLightness: CLUSTER_LIGHTNESS[resolvedMode],
+				background: tokenHex("--background"),
+				groups: GROUP_COLORS[resolvedMode],
 			},
 			// Match the app typography (Geist via the body's stack).
 			fontFamily: getComputedStyle(document.body).fontFamily,
 		});
-	}, [snapshot, isEmpty, resolvedMode, colors]);
+	}, [snapshot, isEmpty, resolvedMode, colors, settings.clusterMode]);
 
 	// Feed #2 — settings: just marks the frame dirty. No rebuild, no
 	// re-layout, no camera touch (the whole point of the new renderer).
@@ -1517,6 +1545,30 @@ export function GraphView({
 			selected={folderSelection} onChange={setFolderSelection} />,
 		folderFilterSlot,
 	) : null;
+
+	const semanticActive =
+		(settings.clusterMode ?? "semantic") === "semantic" &&
+		(snapshot?.semanticClusters?.length ?? 0) > 0;
+
+	const selectedReasoning = useMemo(() => {
+		if (!selected || !snapshot) return { from: [] as GraphNode[], implies: [] as GraphNode[] };
+		const byId = new Map(snapshot.propositions.map((n) => [n.id, n]));
+		const fromIds = new Set<string>();
+		const impliesIds = new Set<string>();
+		for (const chain of snapshot.chains) {
+			if (chain.conclusion === selected.node.id) {
+				for (const p of chain.premises) fromIds.add(p);
+			}
+			if (chain.premises.includes(selected.node.id)) {
+				impliesIds.add(chain.conclusion);
+			}
+		}
+		const resolve = (ids: Set<string>) =>
+			[...ids].map((id) => byId.get(id)).filter((n): n is GraphNode => n !== undefined);
+		return { from: resolve(fromIds), implies: resolve(impliesIds) };
+	}, [selected, snapshot]);
+
+	const selectedAcademics = selected && snapshot?.nodeAcademics ? snapshot.nodeAcademics[selected.node.id] ?? [] : [];
 
 	return (
 		<div className="relative h-full w-full">
@@ -1666,6 +1718,25 @@ export function GraphView({
 			))}
 			</div>
 
+			{!isEmpty && (
+				<SemanticZoomBar
+					semanticActive={semanticActive}
+					activeLevel={zoomLevel}
+					onSelectLevel={(level) => rendererRef.current?.zoomToSemanticLevel(level)}
+					panelOpen={hierarchyOpen}
+					onTogglePanel={() => setHierarchyOpen((o) => !o)}
+				/>
+			)}
+			{!isEmpty && hierarchyOpen && snapshot && (
+				<GraphHierarchyPanel
+					propositions={snapshot.propositions}
+					nodeAcademics={snapshot.nodeAcademics}
+					onFocusNodes={(nodeIds) => rendererRef.current?.focusNodes(nodeIds, false)}
+					onSelectNode={(nodeId) => rendererRef.current?.focusNodes([nodeId], true)}
+					onClose={() => setHierarchyOpen(false)}
+				/>
+			)}
+
 			{selected && !isEmpty && (
 				<div
 					ref={cardRef}
@@ -1675,9 +1746,79 @@ export function GraphView({
 					// lh-no-drag: the card is placed anywhere on the canvas —
 					// when it lands in the top strip it must stay interactive
 					// over home.tsx's drag surface (2026-09-17).
-					className="lh-no-drag absolute z-10 w-80 max-w-[calc(100%-1rem)] rounded-xl border bg-card p-4 text-left shadow-lg"
+					className="lh-no-drag absolute z-10 max-h-[70vh] w-80 max-w-[calc(100%-1rem)] overflow-y-auto rounded-xl border bg-card p-4 text-left shadow-lg"
 				>
+					<NodeTaxonomySection
+						key={selected.node.id}
+						nodeId={selected.node.id}
+						taxonomy={selected.node.taxonomy}
+						onSaved={(nextTax) => {
+							setSelected((prev) =>
+								prev && prev.node.id === selected.node.id
+									? { ...prev, node: { ...prev.node, taxonomy: nextTax } }
+									: prev,
+							);
+						}}
+					/>
 					<NodeCardText name={selected.node.name} statement={selected.node.statement} />
+					{(selectedReasoning.from.length > 0 || selectedReasoning.implies.length > 0) && (
+						<div className="mt-3 flex flex-col gap-1.5 border-t pt-2.5 text-xs">
+							{selectedReasoning.from.length > 0 && (
+								<div>
+									<div className="mb-1 text-[11px] text-muted-foreground">Follows from</div>
+									<div className="flex flex-wrap gap-1">
+										{selectedReasoning.from.map((node) => (
+											<button
+												key={node.id}
+												type="button"
+												onClick={() => rendererRef.current?.focusNodes([node.id], true)}
+												className="rounded-md border px-1.5 py-0.5 text-[11px] text-foreground/90 transition-colors hover:bg-accent"
+											>
+												{node.name}
+											</button>
+										))}
+									</div>
+								</div>
+							)}
+							{selectedReasoning.implies.length > 0 && (
+								<div>
+									<div className="mb-1 text-[11px] text-muted-foreground">Implies</div>
+									<div className="flex flex-wrap gap-1">
+										{selectedReasoning.implies.map((node) => (
+											<button
+												key={node.id}
+												type="button"
+												onClick={() => rendererRef.current?.focusNodes([node.id], true)}
+												className="rounded-md border px-1.5 py-0.5 text-[11px] text-foreground/90 transition-colors hover:bg-accent"
+											>
+												{node.name}
+											</button>
+										))}
+									</div>
+								</div>
+							)}
+						</div>
+					)}
+					{selectedAcademics.length > 0 && (
+						<div className="mt-3 flex flex-col gap-1 border-t pt-2.5">
+							<div className="text-xs text-muted-foreground">Classes</div>
+							{selectedAcademics.map((origin) => (
+								<div key={`${origin.semester}:${origin.course}:${origin.sessionId}`} className="flex items-center gap-1.5">
+									<GraduationCapIcon className="size-3.5 shrink-0 text-muted-foreground" />
+									<Link
+										href={propositionSessionHref(selected.node, origin.sessionId)}
+										scroll={false}
+										className="min-w-0 flex-1 truncate rounded-md px-1.5 py-1 text-xs text-foreground transition-colors hover:bg-accent"
+										title={`${origin.semester} › ${origin.course} › ${origin.sessionTitle}`}
+									>
+										<span className="text-muted-foreground">{origin.semester} › </span>
+										<span className="font-medium">{origin.course}</span>
+										<span className="text-muted-foreground"> › {origin.sessionTitle}</span>
+									</Link>
+								</div>
+							))}
+						</div>
+					)}
 					{selected.sourceIds.length > 0 ? (
 						<div className="mt-3 flex flex-col gap-1">
 							<div className="text-xs text-muted-foreground">Sessions</div>

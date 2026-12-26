@@ -63,10 +63,19 @@ import type {
 	GraphNode,
 	ProvenancePoint,
 	GraphSnapshot,
+	SemanticTaxonomy,
 } from "./contracts.ts";
 import { MIN_CLUSTER_SIZE } from "./clusters.ts";
 import { formatChainLine } from "./chains.ts";
 import { attachImpToCommunities, birthSessionOf, birthSessionPartition } from "./session-clusters.ts";
+import {
+	attachImpToSemanticClusters,
+	buildSemanticClusters,
+	mergeTaxonomy,
+	normalizeTaxonomy,
+	resolveNodeAcademics,
+	type SavedCourseRecord,
+} from "./semantic-hierarchy.ts";
 import { sourceFileLabel } from "./source-label.ts";
 import type { ChatStore, CoverageLedger, GraphStore } from "./ports.ts";
 
@@ -189,6 +198,7 @@ export function mergeFindings(
 		// line (each re-encounter anchors to ITS passage); absent (notes,
 		// legacy/core callers) → "", chat-level as before.
 		const points = pointOf(chatId, p.messageId);
+		const taxonomy = normalizeTaxonomy(p.taxonomy);
 		const linkTo = linkOf.get(p.id);
 		let graphNodeId: string;
 		if (linkTo !== undefined && existingIds.has(linkTo)) {
@@ -203,6 +213,7 @@ export function mergeFindings(
 				name: p.name,
 				statement: p.statement,
 				aliases: [...p.aliases],
+				...(taxonomy ? { taxonomy } : {}),
 				createdAt: now,
 				provenance: points,
 			});
@@ -212,6 +223,7 @@ export function mergeFindings(
 				name: p.name,
 				statement: p.statement,
 				aliases: [...p.aliases],
+				...(taxonomy ? { taxonomy } : {}),
 				createdAt: now,
 				provenance: points,
 			};
@@ -451,8 +463,16 @@ export function getGraph(graphStore: Pick<GraphStore, "readNodes" | "readChains"
 	const byId = new Map<string, GraphNode>();
 	for (const line of graphStore.readNodes()) {
 		const existing = byId.get(line.id);
+		const lineTaxonomy = normalizeTaxonomy(line.taxonomy);
 		if (!existing) {
-			byId.set(line.id, { ...line, aliases: [...line.aliases], provenance: [...line.provenance] });
+			const merged: GraphNode = {
+				...line,
+				aliases: [...line.aliases],
+				provenance: [...line.provenance],
+			};
+			if (lineTaxonomy) merged.taxonomy = lineTaxonomy;
+			else delete merged.taxonomy;
+			byId.set(line.id, merged);
 			continue;
 		}
 		// A later line's statement is a phrasing, not a replacement.
@@ -462,6 +482,8 @@ export function getGraph(graphStore: Pick<GraphStore, "readNodes" | "readChains"
 		for (const pt of line.provenance) {
 			if (!existing.provenance.some((q) => samePoint(q, pt))) existing.provenance.push(pt);
 		}
+		const mergedTaxonomy = mergeTaxonomy(existing.taxonomy, lineTaxonomy);
+		if (mergedTaxonomy) existing.taxonomy = mergedTaxonomy;
 	}
 
 	// Merge chain assertion lines by (premises, conclusion): the first
@@ -550,7 +572,11 @@ export function deriveView(graph: DerivedGraph): {
 // ─── the /api/graph payload ──────────────────────────────────────────────────
 
 /** Everything the home graph view needs, in one fetch (shape: contracts). */
-export function graphSnapshot(deps: GraphDeps, sourceNames: Readonly<Record<string, string>> = {}): GraphSnapshot {
+export function graphSnapshot(
+	deps: GraphDeps,
+	sourceNames: Readonly<Record<string, string>> = {},
+	courses: ReadonlyArray<SavedCourseRecord> = [],
+): GraphSnapshot {
 	const graph = getGraph(deps.graphStore);
 	// The canvas-facing lossy image: propositions + derived implication
 	// nodes, untyped arrows. `chains` (the stored truth) ride along for
@@ -629,6 +655,14 @@ export function graphSnapshot(deps: GraphDeps, sourceNames: Readonly<Record<stri
 	// canvas's region rasterization — read it through this one list.
 	attachImpToCommunities(clusters, graph.nodes, graph.chains);
 
+	// SEMANTIC HIERARCHY CLUSTERS (Domain → Discipline → Topic → Concept group):
+	// derived deterministically on read from proposition taxonomies, keeping
+	// conceptual structure completely separate from birth-session provenance
+	// and academic course context.
+	const semanticClusters = buildSemanticClusters(graph.nodes);
+	attachImpToSemanticClusters(semanticClusters, graph.nodes, graph.chains);
+	const nodeAcademics = courses.length > 0 ? resolveNodeAcademics(graph.nodes, courses, sessions) : {};
+
 	// Resting layout (Option A): the positions ledger, when the settle has
 	// ever run. Absent on a fresh graph — the view falls back to its own
 	// one-shot pass until the first merge writes the ledger.
@@ -645,8 +679,33 @@ export function graphSnapshot(deps: GraphDeps, sourceNames: Readonly<Record<stri
 		fileSources,
 		nodeSessions,
 		clusters,
+		...(semanticClusters.length > 0 ? { semanticClusters } : {}),
+		...(Object.keys(nodeAcademics).length > 0 ? { nodeAcademics } : {}),
 		...(Object.keys(positions).length > 0 ? { positions } : {}),
 	};
+}
+
+/** Update or clear one proposition node's semantic taxonomy across its ledger
+ *  lines (atomic rewrite; returns false when the node id does not exist). */
+export function updateNodeTaxonomy(
+	graphStore: Pick<GraphStore, "readNodes" | "rewriteLedgers">,
+	nodeId: string,
+	rawTaxonomy: Partial<SemanticTaxonomy> | null,
+): { found: boolean; taxonomy?: SemanticTaxonomy } {
+	const lines = graphStore.readNodes();
+	const taxonomy = rawTaxonomy === null ? undefined : normalizeTaxonomy(rawTaxonomy);
+	let found = false;
+	const next = lines.map((line) => {
+		if (line.id !== nodeId) return line;
+		found = true;
+		const updated: GraphNode = { ...line };
+		if (taxonomy) updated.taxonomy = taxonomy;
+		else delete updated.taxonomy;
+		return updated;
+	});
+	if (!found) return { found: false };
+	graphStore.rewriteLedgers({ nodes: next });
+	return { found: true, ...(taxonomy ? { taxonomy } : {}) };
 }
 
 // ─── Prober graph tools — the data seam (wave 7, owner-locked 2026-09-23) ───

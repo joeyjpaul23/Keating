@@ -1,3 +1,4 @@
+import { LibraryHome } from "@/components/library";
 import { Home } from "@/components/home";
 import { ComposerModelDisplay } from "@/components/model-picker";
 import { firstComposerModel, readSettingsRecord } from "@/src/server";
@@ -19,7 +20,9 @@ export default function HomePage() {
 	const rendering = resolveSettings(record ?? null).graph.rendering;
 	return (
 		<ComposerModelDisplay seed={firstComposerModel(record?.models)}>
-			<Home initialConfigured={slotsConfigured(record?.models)} rendering={rendering} />
+			<LibraryHome>
+				<Home initialConfigured={slotsConfigured(record?.models)} rendering={rendering} />
+			</LibraryHome>
 		</ComposerModelDisplay>
 	);
 }

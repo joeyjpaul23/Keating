@@ -5,7 +5,7 @@ import { usePathname, useRouter } from "next/navigation";
 import { SurfaceRegion, usePageSurfaceBoundary, useSurfaceChromeStyle } from "./plugin-surfaces";
 import { RightPanelRegion, RightPanelRevealButton } from "./right-panel";
 import { Conversation, ConversationContent, ConversationEmptyState } from "@/components/ai-elements/conversation";
-import { study } from "./study-store";
+import { study, type Course } from "./study-store";
 import { SourceImport } from "./source-import";
 import { Composer } from "@/components/composer";
 import { DictationBar, joinDictation, useDictation } from "@/components/dictation";
@@ -204,8 +204,8 @@ export function DraftShell({
 					<div className="pointer-events-none sticky bottom-0 mt-auto min-w-0 flex-1">
 						<Conversation className="h-full min-w-0 flex-1" initial="instant">
 							<ConversationContent className="min-h-full gap-0 p-0">
-								<ConversationEmptyState
-									title={pluginKind ? (pluginKind.available && pluginKind.label ? `New ${pluginKind.label} session` : "New session") : mode === "practice" ? "New practice session" : "New session"}
+								<ConversationEmptyState className="k-draft-title"
+									title={pluginKind ? (pluginKind.available && pluginKind.label ? `New ${pluginKind.label} session` : "New session") : mode === "practice" ? "New practice session" : "New lecture"}
 									description={
 										mode === "free" ? undefined
 											: mode === "teach" ? "The teacher will open by probing what you already know."
@@ -355,10 +355,31 @@ export function NewSession({ initialConfigured, mode = "teach", initialKind }: {
  const [semester,setSemester] = useState("");
  const [course,setCourse] = useState("");
  const [sources,setSources] = useState("");
- type Course={semester:string;course:string;sources:string;sessions:{path:string;title:string}[]};
- const [classes,setClasses]=useState<Course[]>([]);
- useEffect(()=>{if(typeof location==="undefined")return;void study<Course>("classes").then(setClasses).catch(console.error);
- const review=new URLSearchParams(location.search).get("review");if(review&&mode==="practice"&&!textRef.current)applyText("Test my unaided recall of "+review+" using an unfamiliar context. Do not name the target in the problem.")},[]);
+	const [classes, setClasses] = useState<Course[]>([]);
+	useEffect(() => {
+		if (typeof location === "undefined") return;
+		const params = new URLSearchParams(location.search);
+		const review = params.get("review");
+		if (!textRef.current) {
+			if (review && mode === "practice")
+				applyText(
+					"Test my unaided recall of " + review + " using an unfamiliar context. Do not name the target in the problem.",
+				);
+		}
+		const name = params.get("course"),
+			term = params.get("semester") ?? "";
+		void study<Course>("classes")
+			.then((rows) => {
+				setClasses(rows);
+				if (name) {
+					setCourse(name);
+					setSemester(term);
+					setSources(rows.find((c) => c.course === name && c.semester === term)?.sources ?? "");
+				}
+			})
+			.catch(console.error);
+	}, []);
+
  const current=classes.find(c=>c.semester===semester&&c.course===course);
  const context = [
   mode==="teach" ? "Review depth after probing: "+depth : "",
@@ -416,10 +437,10 @@ export function NewSession({ initialConfigured, mode = "teach", initialKind }: {
 	return (
 		<>
 			<DraftShell
- preferences={!pluginKind && <div className="pointer-events-auto flex flex-wrap gap-3 py-2 text-sm">
+ preferences={!pluginKind && <div className="k-options pointer-events-auto flex flex-wrap gap-3 py-2 text-sm">
  {mode==="teach" && <label>Review before teaching <select value={depth} onChange={e=>setDepth(e.target.value)}>
  {["choose during plan approval","start at measured edge","1 prerequisite back","2 prerequisites back","3 prerequisites back","4 prerequisites back","from foundations"].map(d=><option key={d}>{d}</option>)}</select></label>}
- <details><summary>Class & sources</summary><div className="grid gap-2 p-2">
+ <details><summary>{course||"Class"} &amp; sources</summary><div className="grid gap-2 p-2">
  <select aria-label="Saved classes" value={current?classes.indexOf(current):""} onChange={e=>{const c=classes[Number(e.target.value)];if(!e.target.value){setSemester("");setCourse("");setSources("");return}if(c){setSemester(c.semester);setCourse(c.course);setSources(c.sources)}}}>
  <option value="">New or independent study</option>{Array.from(new Set(classes.map(c=>c.semester))).sort().map(term=><optgroup key={term} label={term||"Unfiled"}>{classes.map((c,i)=>c.semester===term?<option key={i} value={i}>{c.course}</option>:null)}</optgroup>)}</select>
  {current&&<div className="max-h-24 overflow-auto">{current.sessions.map(s=><a className="block underline" key={s.path} href={s.path}>{s.title||"Image session"}</a>)}</div>}

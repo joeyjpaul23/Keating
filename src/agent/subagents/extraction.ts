@@ -23,9 +23,11 @@ import type {
 	ChatRecord,
 	ExtractionRunUsage,
 	ExtractionStageUsage,
+	SemanticTaxonomy,
 	SessionFindings,
 } from "../../core/contracts.ts";
 import { getGraph, mergeFindings, type DerivedGraph, type EmissionStats, type GraphWriteDeps } from "../../core/graph.ts";
+import { formatTaxonomyPath, normalizeTaxonomy, taxonomyVocabulary } from "../../core/semantic-hierarchy.ts";
 import type { GraphStore } from "../../core/ports.ts";
 import { emit } from "../../core/events.ts";
 import { settleGraphLayout } from "../../core/layout-settle.ts";
@@ -146,6 +148,37 @@ function proseView(
 
 // ─── the extractor ──────────────────────────────────────────────────────────
 
+const taxonomySchema = Type.Object(
+	{
+		domain: Type.String({
+			description:
+				'Level 1 (Domain) — broad field of knowledge, e.g. "Mathematics", "Physics", "Computer Science", "Economics".',
+		}),
+		discipline: Type.Optional(
+			Type.String({
+				description:
+					'Level 2 (Discipline) — major branch within the domain, e.g. "Calculus", "Linear Algebra", "Machine Learning".',
+			}),
+		),
+		topic: Type.Optional(
+			Type.String({
+				description:
+					'Level 3 (Topic) — focused subject area, e.g. "Differential Calculus", "Eigenvalues and Eigenvectors".',
+			}),
+		),
+		conceptGroup: Type.Optional(
+			Type.String({
+				description:
+					'Level 4 (Concept group) — tight group of closely related propositions, e.g. "Differentiation Rules", "Matrix Decompositions".',
+			}),
+		),
+	},
+	{
+		description:
+			"Canonical conceptual hierarchy (Domain → Discipline → Topic → Concept group) describing WHAT subject this proposition belongs to — use standard textbook terminology, NEVER course codes, semesters, lecture numbers, or filenames.",
+	},
+);
+
 const propositionProps = {
 	id: Type.String({ description: 'Local id: "p1", "p2", … — referenced by chains in this call.' }),
 	name: Type.String({
@@ -165,6 +198,7 @@ const propositionProps = {
 			description: "Verbatim phrasings the source used for the same proposition, if any.",
 		}),
 	),
+	taxonomy: Type.Optional(taxonomySchema),
 };
 
 // The extractor redesign (owner, 2026-09-30): the extractor submits
@@ -357,11 +391,26 @@ function validateSessionAnchors(value: SessionFindingsSubmit, batchIds: Readonly
  *  anchor, 2026-10-13 — both doors lift through here). */
 const asSessionFindings = (
 	raw: {
-		propositions: Array<{ id: string; name: string; statement: string; aliases?: string[]; messageId?: string }>;
+		propositions: Array<{
+			id: string;
+			name: string;
+			statement: string;
+			aliases?: string[];
+			taxonomy?: Partial<SemanticTaxonomy>;
+			messageId?: string;
+		}>;
 		chains: Array<{ premises: string[]; conclusion: string }>;
 	},
 ): SessionFindings => ({
-	propositions: raw.propositions.map((p) => ({ ...p, aliases: p.aliases ?? [] })),
+	propositions: raw.propositions.map((p) => {
+		const taxonomy = normalizeTaxonomy(p.taxonomy);
+		const { taxonomy: _rawTax, ...rest } = p;
+		return {
+			...rest,
+			aliases: p.aliases ?? [],
+			...(taxonomy ? { taxonomy } : {}),
+		};
+	}),
 	chains: raw.chains,
 });
 
@@ -421,6 +470,10 @@ document is organized is not knowledge — drop it.`,
 on it. Reference an existing idea by its id ("n_…") instead of restating it, and prefer chains that
 lean on established conclusions as premises — derive new material from what is already derived. Do
 not re-derive a conclusion the graph already holds unless the route is genuinely different.`,
+	taxonomy: `Give every new idea a taxonomy: the subject it belongs to, from the broad domain down to its concept
+group, as deep as you can place it. Name subjects as a standard textbook would, never by course,
+lecture, or file. When the prompt lists CATEGORIES ALREADY IN THE GRAPH, reuse a listed path word for
+word where it fits, and add a new one only for a subject the list does not cover.`,
 	submission: `SUBMIT with one submit_findings call: every NEW core idea with a short name and a precise statement,
 and every chain as premises + conclusion. A chain's premises and conclusion may be ids from this
 submission OR existing ids from THE GRAPH SO FAR, verbatim. Premises within one chain are used
@@ -431,7 +484,7 @@ arguments. The tool's field descriptions carry the details.`,
 } as const;
 
 function composeExtractionInstructions(preamble: string, goal: string, selection: string): string {
-	return `${preamble}\n\n${goal}\n${EXTRACTION_CORE.entailment}\n\n${EXTRACTION_CORE.knowledge}\n\n${selection} ${EXTRACTION_CORE.standalone}\n\n${EXTRACTION_CORE.continuation}\n\n${EXTRACTION_CORE.submission}`;
+	return `${preamble}\n\n${goal}\n${EXTRACTION_CORE.entailment}\n\n${EXTRACTION_CORE.knowledge}\n\n${selection} ${EXTRACTION_CORE.standalone}\n\n${EXTRACTION_CORE.continuation}\n\n${EXTRACTION_CORE.taxonomy}\n\n${EXTRACTION_CORE.submission}`;
 }
 
 // Each front door owns its goal and selection wording independently of the
@@ -477,7 +530,10 @@ export function sourceDigest(graph: DerivedGraph, sourceId: string): string {
 	if (ours.length === 0 && ourChains.length === 0) return "";
 	const lines: string[] = [];
 	lines.push("THE GRAPH SO FAR — everything already extracted from this source (reference these ids verbatim):");
-	for (const n of ours) lines.push(`  ${n.id} | ${n.name} | ${n.statement.replace(/\s+/g, " ")}`);
+	for (const n of ours) {
+		const tax = formatTaxonomyPath(n.taxonomy);
+		lines.push(`  ${n.id} | ${n.name} | ${n.statement.replace(/\s+/g, " ")}${tax ? ` [${tax}]` : ""}`);
+	}
 	if (ourChains.length > 0) {
 		lines.push("DERIVATIONS ALREADY RECORDED (build on these; do not re-derive them):");
 		for (const c of ourChains) {
@@ -1157,7 +1213,7 @@ export function createExtractionPipeline(deps: ExtractionPipelineDeps): Extracti
 		// digest is source-scoped, so only SAME-source order matters).
 		const graph = getGraph(graphStore);
 		const digest = sourceDigest(graph, sourceId);
-		const prompt = digest === "" ? view : `${digest}\n\n${view}`;
+		const prompt = [taxonomyVocabulary(graph.nodes), digest, view].filter((part) => part !== "").join("\n\n");
 		console.info(
 			`[extraction ${jobKey}] extractor starting (${view.split("\n").length} markdown lines` +
 				`${digest === "" ? "" : `, digest ${digest.split("\n").length} lines`})`,
@@ -1577,7 +1633,7 @@ export function createExtractionPipeline(deps: ExtractionPipelineDeps): Extracti
 		// chunk extractor continues its own source, ids verbatim.
 		const graph = getGraph(graphStore);
 		const digest = sourceDigest(graph, input.id);
-		const prompt = digest === "" ? view : `${digest}\n\n${view}`;
+		const prompt = [taxonomyVocabulary(graph.nodes), digest, view].filter((part) => part !== "").join("\n\n");
 		console.info(
 			`[extraction ${jobKey}] notes extractor starting (${view.split("\n").length} source lines` +
 				`${digest === "" ? "" : `, digest ${digest.split("\n").length} lines`})`,

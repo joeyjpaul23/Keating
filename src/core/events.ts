@@ -36,6 +36,10 @@ export interface ServerEvents {
 	/** A side conversation changed. Notify-then-fetch: open views refetch
 	 *  GET /api/chats/:id/side-chats. Closing never deletes it. */
 	"side-chats-changed": { chatId: string };
+	/** An agent added or removed marks on a session's board. Notify-then-fetch:
+	 *  an open board refetches and merges. `focus` is [left, top, right,
+	 *  bottom] of the new marks; absent when marks were only removed. */
+	"board-changed": { chatId: string; focus?: [number, number, number, number] };
 	/** Plugin availability/lifecycle changed; refetch installed packages.
 	 * Explicit false fences community execution before any refetch. */
 	"plugins-changed": { communityEnabled?: boolean };
@@ -59,6 +63,7 @@ export const SERVER_EVENT_TYPES = [
 	"record-changed",
 	"compaction-changed",
 	"side-chats-changed",
+	"board-changed",
 	"plugins-changed",
 	"plugin-message",
 ] as const satisfies readonly ServerEventType[];

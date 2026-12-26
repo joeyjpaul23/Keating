@@ -40,6 +40,14 @@ function render(chat: ChatListItem, active = false) {
 }
 
 describe("SessionRow", () => {
+	it("keeps class context alongside live lecture status and practice badges", () => {
+		const chat = item({ title: "", kind: "practice", pendingProblem: true });
+		const html = renderToStaticMarkup(<SessionRow chat={chat} courseName="Mechanics" active={false} onOpen={() => {}} />);
+		assert.match(html, /Untitled lecture/);
+		assert.match(html, /Mechanics · Problem waiting/);
+		assert.match(html, /aria-label="Practice session"/);
+	});
+
 	it("no phase strips, no phase colors — the retired decoration", () => {
 		const html = render(item({ phase: "teach" }));
 		assert.ok(!html.includes("phase-strip"), "strip removed by design (too busy)");

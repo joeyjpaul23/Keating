@@ -55,14 +55,13 @@ describe("GraphChromeRow — the empty-graph ruling (owner, 2026-09-25)", () => 
 
 	it("before the first graph answer, no empty-graph prompt shows (it would flash over a populated graph)", () => {
 		const html = renderToStaticMarkup(createElement(ServerEventsProvider, { children: createElement(GraphView, {}) }));
-		assert.ok(!html.includes("Start a session to begin learning."));
+		assert.ok(!html.includes("Each lecture adds the ideas you worked through and how they connect."));
 		assert.ok(html.includes('aria-busy="true"'));
 	});
 
-	it("empty graph uses the same session-first lead and secondary material guidance as home", () => {
+	it("empty graph uses the same lecture-first lead as home", () => {
 		const html = renderToStaticMarkup(createElement(GraphEmptyState));
-		assert.ok(html.includes("<p>Start a session to begin learning.</p>"));
-		assert.ok(html.includes("Attach your material with the paperclip or drag and drop.</p>"));
+		assert.ok(html.includes("<p>Each lecture adds the ideas you worked through and how they connect.</p>"));
 		assert.ok(!html.includes("import notes to build"));
 	});
 
@@ -93,7 +92,7 @@ describe("GraphChromeRow — the empty-graph ruling (owner, 2026-09-25)", () => 
 		const { createRoot } = await import("react-dom/client");
 		const host = document.getElementById("root")!;
 		const root = createRoot(host);
-		const prompt = "Start a session to begin learning.";
+		const prompt = "Each lecture adds the ideas you worked through and how they connect.";
 		const failure = "Unable to load knowledge graph.";
 		const refresh = async () => {
 			await act(async () => window.dispatchEvent(new dom.window.Event("lh:graph-revision")));

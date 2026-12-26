@@ -110,6 +110,58 @@ export interface NamingRunStats {
 export const CURRENT_GRAPH_FORMAT_VERSION = 1;
 
 
+/** The four semantic grouping levels above individual propositions (Level 5).
+ *  Describes the conceptual structure of what is being learned — deliberately
+ *  separate from academic context (semester / class / lecture). */
+export const SEMANTIC_LEVELS = ["domain", "discipline", "topic", "conceptGroup"] as const;
+export type SemanticLevel = (typeof SEMANTIC_LEVELS)[number];
+
+/** Zoom specificity stages on the knowledge graph:
+ *  1 = Domain, 2 = Discipline, 3 = Topic, 4 = Concept group, 5 = Proposition. */
+export type SemanticZoomLevel = 1 | 2 | 3 | 4 | 5;
+
+/** Canonical textbook-style semantic placement of a proposition, ordered from
+ *  broadest to most specific. Contiguous from `domain` downward. */
+export interface SemanticTaxonomy {
+	/** Level 1 — broad field of knowledge, e.g. "Mathematics", "Physics". */
+	domain: string;
+	/** Level 2 — major branch within the domain, e.g. "Calculus", "Linear Algebra". */
+	discipline?: string;
+	/** Level 3 — focused subject area, e.g. "Differential Calculus". */
+	topic?: string;
+	/** Level 4 — tight conceptual group, e.g. "Differentiation Rules". */
+	conceptGroup?: string;
+}
+
+/** One semantic cluster at a specific zoom level (1–4). Derived on read from
+ *  proposition taxonomies — never stored as a separate mutable partition. */
+export interface SemanticCluster {
+	/** Deterministic case-folded path id, e.g. "sem:2:mathematics/calculus". */
+	id: string;
+	/** 1 = Domain, 2 = Discipline, 3 = Topic, 4 = Concept group. */
+	level: 1 | 2 | 3 | 4;
+	/** Canonical display label for this level (e.g. "Calculus"). */
+	label: string;
+	/** Full semantic path from Domain down to this level. */
+	path: string[];
+	/** Parent cluster id at level - 1, or null for level 1 domains. */
+	parentId: string | null;
+	/** Sorted member node ids (propositions plus attached derived imp nodes). */
+	members: string[];
+	/** Number of proposition nodes alone (excludes derived imp nodes). */
+	propositionCount: number;
+}
+
+/** Academic context where a knowledge node was encountered — separate from the
+ *  node's semantic taxonomy so one concept can connect across courses. */
+export interface AcademicOrigin {
+	semester: string;
+	course: string;
+	sessionId: string;
+	sessionTitle: string;
+	sessionPath: string;
+}
+
 export interface GraphNode {
 	/** Opaque stable id, store-assigned: "n_" + nanoid-like. */
 	id: string;
@@ -128,6 +180,10 @@ export interface GraphNode {
 	/** Verbatim phrasings sessions used for this proposition (the identity
 	 *  audit trail — how the world said what the node says). */
 	aliases: string[];
+	/** Optional semantic hierarchy placement (Domain → Discipline → Topic →
+	 *  Concept group). Absent on legacy nodes; merged without changing graph
+	 *  format version. */
+	taxonomy?: SemanticTaxonomy;
 	createdAt: string;
 	/** Every (chat, message) point where this proposition came up. */
 	provenance: ProvenancePoint[];
@@ -211,6 +267,9 @@ export interface ExtractedProposition {
 	statement: string;
 	/** Verbatim phrasings the session used. */
 	aliases: string[];
+	/** Optional canonical semantic hierarchy (Domain → Discipline → Topic →
+	 *  Concept group) describing what subject the proposition belongs to. */
+	taxonomy?: SemanticTaxonomy;
 	/* Submit-schema slim (owner, 2026-09-28): `messages` and `evidence`
 	 * are GONE. The verbatim-quote fields were never persisted and weak
 	 * models burned their retries on them ("propositions.0: must be
@@ -319,6 +378,14 @@ export interface GraphSnapshot {
 	 * nodes are never partitioned. Purely provenance-derived — never
 	 * depends on layout. */
 	clusters: Cluster[];
+	/** Multi-level semantic clusters derived from node taxonomies (Levels 1–4:
+	 *  Domain → Discipline → Topic → Concept group). Purely conceptual —
+	 *  separate from birth-session provenance and academic classes. */
+	semanticClusters?: SemanticCluster[];
+	/** nodeId → academic origins (Semester → Class → Session) resolved from
+	 *  saved classes. Kept separate from semantic taxonomy so the same
+	 *  concept can be reached from multiple courses. */
+	nodeAcademics?: Record<string, AcademicOrigin[]>;
 	/** Resting layout positions per node id, when a positions ledger
 	 *  exists (core/layout.ts settle writes it). Absent on a fresh graph —
 	 *  the view then falls back to its own one-shot forceAtlas2 pass. */

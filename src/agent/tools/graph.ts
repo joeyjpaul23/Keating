@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import type { AgentTool } from "@earendil-works/pi-agent-core";
 import { serverExecute } from "../tool-execute.ts";
 import { getGraph, graphSessionIndex, graphSessionPropositions } from "../../core/graph.ts";
+import { formatTaxonomyPath } from "../../core/semantic-hierarchy.ts";
 import type { ChatStore, GraphStore } from "../../core/ports.ts";
 import { createPropositionCandidateSearch, propositionCandidateBatch, type CandidateBatch, type CandidateProposition, type CandidateRequest } from "../../core/proposition-candidates.ts";
 
@@ -202,7 +203,8 @@ export function prepareAuditorReview(ctx: GraphToolContext, propositions: readon
 				const nodes = new Map(getGraph(deps.graphStore).nodes.map((n) => [n.id, n]));
 				const lines = propositions.map((p) => {
 					const node = nodes.get(p.nodeId);
-					return `- ${p.nodeId} :: ${p.name}\n  statement: ${node?.statement ?? "(unknown)"}`;
+					const tax = formatTaxonomyPath(node?.taxonomy);
+					return `- ${p.nodeId} :: ${p.name}${tax ? ` [${tax}]` : ""}\n  statement: ${node?.statement ?? "(unknown)"}`;
 				});
 				return `${propositions.length} proposition(s) born in this session:\n${lines.join("\n")}`;
 			}),

@@ -11,6 +11,7 @@ import { graphStore } from "../store/graph.ts";
 import { graphCoverage } from "../store/coverage.ts";
 import { sourceOrganizationStore } from "../store/source-organization.ts";
 import { jobStore } from "../store/jobs.ts";
+import { boardStore } from "../store/board.ts";
 import { settingsStore } from "../store/settings.ts";
 import { themeStore } from "../store/themes.ts";
 import { resolveSettings, type EffectiveSettings } from "../core/settings-resolution.ts";
@@ -26,6 +27,7 @@ export const stores = {
 	coverage: graphCoverage,
 	sourceOrganizationStore,
 	jobStore,
+	boardStore,
 	settingsStore,
 	themeStore,
 };

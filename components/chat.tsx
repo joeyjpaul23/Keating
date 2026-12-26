@@ -13,6 +13,8 @@ import { References } from "./keating-references";
 import { ClipboardImageDraft } from "./clipboard-images";
 import { afterPathInputComposition, isPathInputComposing } from "./path-input";
 import { useLearnerImageClipboard } from "./learner-image-clipboard";
+import { SessionBoard } from "./session-board";
+import { LectureCrumb } from "./library";
 import { SubmittedImages } from "./submitted-images";
 import { usePageSurfaceBoundary, SurfaceRegion } from "./plugin-surfaces";
 import { findSurfaceBoundary } from "./plugin-surface-targets";
@@ -85,7 +87,7 @@ import { PlanMarginalia, planExists } from "@/components/plan-window";
 import { useSessionPlanOpening } from "./session-plan-opening";
 import { MermaidOverlay, SessionMermaidContext, type SessionImage } from "@/components/session-overlay";
 import { AbortTurnDialog, type AbortMode } from "@/components/abort-turn-dialog";
-import { ArrowRightIcon, ListTreeIcon, MessageCircleQuestionIcon, WaypointsIcon } from "lucide-react";
+import { EllipsisIcon, ArrowRightIcon, ListTreeIcon, MessageCircleQuestionIcon, WaypointsIcon } from "lucide-react";
 import type { PlanBlockData } from "@/src/core";
 import { QuestionDock } from "@/components/question-dock";
 import { PluginQuestionDockContent } from "./plugin-question-dock";
@@ -269,6 +271,44 @@ export function ChatFromSeed({ seedJson, ...props }: Omit<ComponentProps<typeof 
 	return <ComposerModelDisplay seed={modelDisplay}>
 		<Chat {...props} initialMessages={messages} initialJobs={jobs} />
 	</ComposerModelDisplay>;
+}
+
+function LectureTools({ children }: { children: ReactNode }) {
+	const menu = useRef<HTMLDetailsElement>(null);
+	useEffect(() => {
+		const dismiss = (event: PointerEvent) => {
+			if (menu.current && !menu.current.contains(event.target as Node)) menu.current.open = false;
+		};
+		document.addEventListener("pointerdown", dismiss);
+		return () => document.removeEventListener("pointerdown", dismiss);
+	}, []);
+	return (
+		<details
+			className="lh-no-drag k-lecture-tools"
+			ref={menu}
+			onKeyDown={(event) => {
+				if (event.key === "Escape" && menu.current?.open) {
+					event.stopPropagation();
+					menu.current.open = false;
+					menu.current.querySelector("summary")?.focus();
+				}
+			}}
+		>
+			<summary aria-label="Lecture tools" title="Lecture tools">
+				<EllipsisIcon className="size-5" />
+			</summary>
+			<div
+				onClick={(event) => {
+					if ((event.target as Element).closest("button") && menu.current) menu.current.open = false;
+				}}
+				onChange={() => {
+					if (menu.current) menu.current.open = false;
+				}}
+			>
+				{children}
+			</div>
+		</details>
+	);
 }
 
 /**
@@ -2302,6 +2342,7 @@ export function Chat({
 						if (renaming && e.target !== titleInputRef.current) titleInputRef.current?.blur();
 					}}
 				>
+					<LectureCrumb chatId={chatId} />
 					{renaming ? (
 						<>
 							<input
@@ -2324,7 +2365,7 @@ export function Chat({
 								data-plugin-chrome-title
 								aria-label="Session title"
 								title="Rename this session"
-								className="lh-no-drag min-w-[8ch] max-w-[70%] shrink-0 bg-transparent font-title text-3xl tracking-tight caret-current outline-none [field-sizing:content]"
+								className="lh-no-drag min-w-[8ch] max-w-[70%] shrink-0 bg-transparent font-title text-xl tracking-tight caret-current outline-none [field-sizing:content]"
 							/>
 							{/* flex-1 spacer during rename too, so the chips stay at
 							    the right edge; clicks here commit via the header
@@ -2346,7 +2387,7 @@ export function Chat({
 								setRenaming(true);
 							}}
 							data-plugin-chrome-title
-							className="lh-no-drag -mx-1.5 min-w-4 shrink cursor-text truncate rounded-md px-1.5 text-left font-title text-3xl tracking-tight transition-colors hover:bg-accent"
+							className="lh-no-drag -mx-1.5 min-w-4 shrink cursor-text truncate rounded-md px-1.5 text-left font-title text-xl tracking-tight transition-colors hover:bg-accent"
 						>
 							{titleText}
 							</button>
@@ -2362,21 +2403,21 @@ export function Chat({
 						<Hint label={planOpen ? "Close the plan" : "Open the full plan"} side="bottom">
 							<button
 								type="button"
-								data-testid="plan-chip"
+								aria-label="Plan" data-testid="plan-chip"
 								aria-expanded={planOpen}
 								onClick={(e) => {
 									blurAfterPointerClick(e);
 									if (planOpen) closePlan(); else openPlan();
 								}}
 								className={cn(
-									"lh-no-drag flex shrink-0 cursor-pointer items-center gap-1.5 rounded-full border px-2 py-0.5 text-xs font-medium uppercase tracking-wide transition-colors",
+									"lh-no-drag flex shrink-0 cursor-pointer items-center gap-1.5 rounded-md px-2 py-1.5 text-sm transition-colors",
 									planOpen
-										? "border-border bg-accent text-foreground"
-										: "border-border/80 text-muted-foreground hover:border-border hover:text-foreground",
+										? "bg-accent text-foreground"
+										: "text-muted-foreground hover:bg-accent hover:text-foreground",
 								)}
 							>
-								<WaypointsIcon className="size-3.5 text-primary" aria-hidden />
-								Plan
+								<WaypointsIcon className="size-3.5" aria-hidden />
+								<span className="max-sm:hidden">Plan</span>
 							</button>
 						</Hint>
 					)}
@@ -2384,10 +2425,10 @@ export function Chat({
 						<Hint label="Open session structure" side="bottom">
 							<button ref={structureButtonRef} type="button" data-testid="session-structure-chip" aria-label="Session structure" aria-expanded={structurePanel.shown}
 								disabled={!surfaceTarget} onClick={event => structurePanel.open(event.currentTarget)}
-								className={cn("lh-no-drag flex shrink-0 cursor-pointer items-center gap-1.5 rounded-full border px-2 py-0.5 text-xs font-medium uppercase tracking-wide transition-colors disabled:cursor-default",
-									structurePanel.shown ? "border-border bg-accent text-foreground" : "border-border/80 text-muted-foreground hover:border-border hover:text-foreground")}>
-								<ListTreeIcon className="size-3.5 text-primary" aria-hidden />
-								Structure
+								className={cn("lh-no-drag flex shrink-0 cursor-pointer items-center gap-1.5 rounded-md px-2 py-1.5 text-sm transition-colors disabled:cursor-default",
+									structurePanel.shown ? "bg-accent text-foreground" : "text-muted-foreground hover:bg-accent hover:text-foreground")}>
+								<ListTreeIcon className="size-3.5" aria-hidden />
+								<span className="max-sm:hidden">Structure</span>
 							</button>
 						</Hint>
 					)}
@@ -2396,13 +2437,15 @@ export function Chat({
 					    flight, vanishes when the graph is off. Click → the exact
 					    numbers. A session without a record has no coverage ring. */}
 					{hasRecord && <CoverageRing chatId={chatId} refreshKey={coverageTick} />}
-					<ReviewLog session={chatId} messages={nativeMessages}/><References scope={sessionFindScopeRef} insert={quote=>applyText([textRef.current,quote].filter(Boolean).join("\n"))}/>
+					<LectureTools><ReviewLog session={chatId} messages={nativeMessages}/><References scope={sessionFindScopeRef} insert={quote=>applyText([textRef.current,quote].filter(Boolean).join("\n"))}/>
  {kind==="teach" && !pending && !activeProblem && <select aria-label="Lesson controls" className="lh-no-drag text-xs" value="" onChange={event=>{if(event.target.value)void prepareText(event.target.value)}}>
  <option value="">Adjust lesson</option>{["Go back further","I already know this","Explain differently","Give me another example"].map(v=><option key={v}>{v}</option>)}</select>}
+ </LectureTools>
  <SessionKindTag kind={kind} initialAppearance={initialKindAppearance} />
 					<PluginSessionTopBarActions readContext={actionContext} captureContext={captureActionContext} refreshRef={refreshPluginActions} />
 				</TopBar>
 
+				<SessionBoard chatId={chatId} />
 				<SessionFind scopeRef={sessionFindScopeRef} scrollContextRef={scrollContextRef} />
 				<div ref={sessionFindScopeRef} data-page-main-body="" className="lh-chat-session-layout relative flex min-h-0 flex-1">
 				<Conversation className="h-full min-w-0 flex-1" initial="instant" contextRef={scrollContextRef}>
@@ -2499,7 +2542,7 @@ export function Chat({
 										type="button"
 										data-testid="setup-cta"
 										onClick={() => setSetupOpen(true)}
-										className="rounded-sm border border-border bg-card px-3 py-1.5 font-ui text-xs text-foreground transition-colors hover:border-muted-foreground/50 hover:bg-accent cursor-pointer"
+										className="rounded-md border border-border bg-card px-3 py-1.5 font-ui text-xs text-foreground transition-colors hover:border-muted-foreground/50 hover:bg-accent cursor-pointer"
 									>
 										Set up your models
 									</button>

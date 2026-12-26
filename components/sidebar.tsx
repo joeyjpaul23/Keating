@@ -1,7 +1,7 @@
 "use client";
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
-import Link from "next/link";
+import { LibraryProvider, SessionsSidebar } from "./library";
 import { usePathname, useRouter } from "next/navigation";
 import { MenuShell } from "@/components/menu-shell";
 import { DeleteFolderDialog, DeleteSessionDialog, folderDeleteCopy, type DeleteDialogCopy } from "@/components/delete-session-dialog";
@@ -10,14 +10,12 @@ import { isPluginSessionKindId } from "@/src/core";
 import { matchesSessionFilter, recordOfKind, sessionFilters, sessionKindOf, type CatalogSessionKind, type SessionFilter } from "@/components/session-kind-catalog";
 import { clearOpeningPrompt } from "@/components/opening-prompt";
 import type { ChatDeleteMode, ThemeMode } from "@/src/core";
-import { DumbbellIcon, FolderPlusIcon, PanelLeftCloseIcon, PanelLeftOpenIcon, PlusIcon, SearchIcon, SettingsIcon } from "lucide-react";
-import { ActivitySection } from "@/components/activity-dock";
+import { DumbbellIcon, EllipsisIcon, FolderPlusIcon, PanelLeftOpenIcon, SearchIcon } from "lucide-react";
 import { CoverageMenuBlock } from "@/components/extraction-coverage";
-import { LhMark } from "@/components/lh-mark";
 import { BrailleSpinner } from "@/components/braille-spinner";
 import { KeyboardShortcuts } from "@/components/keyboard-shortcuts";
 import { keepShortcutsAcrossLaunches } from "@/components/saved-shortcuts";
-import { SettingsDialogProvider, useSettingsDialog } from "@/components/settings/settings-dialog.tsx";
+import { SettingsDialogProvider } from "@/components/settings/settings-dialog.tsx";
 import { Hint } from "@/components/ui/hint";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -33,7 +31,6 @@ import type { ChatListItem } from "@/src/core";
 import { kbdEventForAction } from "@/src/core";
 import { notifySettingsSaved } from "@/components/settings-signal";
 import { PluginWidgets } from "@/components/plugins";
-import { PluginSidebarActions } from "@/components/plugin-chrome";
 import { HostContentRootContext, HostRouteLifetimeProvider } from "@/components/host-content-root";
 import { isInteractionScopeEligible } from "@/components/plugin-input-focus";
 import { InteractionLayersProvider, useInteractionLayers, useOptionalInteractionLayers } from "@/components/interaction-layers";
@@ -138,7 +135,20 @@ export function SidebarProvider({ children }: { children: React.ReactNode }) {
 	}, []);
 	// Start closed so server and client first-render agree (no hydration
 	// mismatch); the stored value is applied after mount.
-	const [open, setOpen] = useState(false);
+	const pathname = usePathname();
+	const lecture = pathname?.startsWith("/chat/");
+	const [override, setOverride] = useState("");
+	const [preferred, setOpen] = useState(false);
+	const [mobile, setMobile] = useState(false);
+	const open = lecture || mobile ? override === pathname : preferred;
+	useEffect(() => {
+		const resize = () => setMobile(window.innerWidth <= 760);
+		resize();
+		window.addEventListener("resize", resize);
+		return () => window.removeEventListener("resize", resize);
+	}, []);
+	useEffect(() => setOverride(""), [pathname, mobile]);
+
 	const [narrow, setNarrow] = useState(false);
 	const [mounted, setMounted] = useState(false);
 
@@ -183,6 +193,11 @@ export function SidebarProvider({ children }: { children: React.ReactNode }) {
 	}, []);
 
 	const toggle = useCallback(() => {
+		if (lecture || mobile) {
+			setOverride(open ? "" : pathname);
+			if (narrow) window.lh?.expandWindow();
+			return;
+		}
 		// Opening while narrow (auto-closed, or the user's own closed-at-
 		// narrow): ask the shell to widen to the threshold — the resize
 		// listener flips `narrow` and the sidebar appears. The preference
@@ -198,7 +213,7 @@ export function SidebarProvider({ children }: { children: React.ReactNode }) {
 			localStorage.setItem(STORAGE_KEY, v ? "0" : "1");
 			return !v;
 		});
-	}, [narrow, open]);
+	}, [narrow, open, lecture, mobile, pathname]);
 
 	// ⌘B: the global shortcut dispatches kbdEventForAction("toggle-sidebar")
 	// and the context answers on exactly that name — the shared spelling
@@ -328,6 +343,7 @@ function sessionMeta(chat: ChatListItem, kind?: CatalogSessionKind): string {
  */
 export function SessionRow({
 	chat,
+	courseName,
 	active,
 	onOpen,
 	kbdSelected = false,
@@ -337,6 +353,7 @@ export function SessionRow({
 	kind,
 }: {
 	chat: ChatListItem;
+	courseName?: string;
 	compact?: boolean;
 	/** The row's plugin session kind from the live catalog (stage C, C3):
 	 *  its icon rides the far right like practice's dumbbell; a kind whose
@@ -369,8 +386,8 @@ export function SessionRow({
 		>
 			<SessionStatus busy={chat.busy || chat.compacting} />
 			<span className="min-w-0 flex-1">
-				<span className={cn("block truncate", sidebarNameFont(compact))}>{chat.title}</span>
-				{!compact && <span className="block text-xs text-muted-foreground">{sessionMeta(chat, kind)}</span>}
+				<span className={cn("block truncate", sidebarNameFont(compact))}>{chat.title || "Untitled lecture"}</span>
+				{!compact && <span className="block text-xs text-muted-foreground">{courseName && <>{courseName} · </>}{sessionMeta(chat, kind)}</span>}
 			</span>
 			{/* The dumbbell rides the FAR RIGHT (owner round 6, 2026-10-05) —
 			    was left of the name; right-aligned keeps the titles flush with
@@ -450,12 +467,20 @@ export function RenameRow({ chat, onCommit, onCancel, depth = 0, compact = false
 export type SessionKindFilter = SessionFilter;
 const KIND_FILTER_KEY = "lh:session-kind-filter";
 
-function SessionsSidebar() {
+/** A single list owns search, live updates and folder interactions. It lives
+ * in the sidebar during study, or in the main column on the Lectures page. */
+export function LectureList({ fullPage = false, coursePaths, courseNames }: {
+	fullPage?: boolean;
+	coursePaths?: ReadonlySet<string>;
+	courseNames?: ReadonlyMap<string, string>;
+}) {
 	const { appearance: { compactSessionList } } = useAppearance();
 	const interactions = useInteractionLayers();
-	const { open, toggle } = useSidebar();
+	const { open: sidebarOpen, toggle } = useSidebar();
+	const open = fullPage || sidebarOpen;
 	const [chats, setChats] = useState<ChatListItem[] | null>(null);
 	const [query, setQuery] = useState("");
+	const [kbdIndex, setKbdIndex] = useState<number | null>(null);
 	const [storedFilter, setKindFilter] = useState<SessionKindFilter>("all");
 	const catalog = useKindCatalog();
 	const filters = useMemo(() => sessionFilters(catalog), [catalog]);
@@ -468,20 +493,11 @@ function SessionsSidebar() {
 	}, []);
 	const setFilter = useCallback((f: SessionKindFilter) => {
 		setKindFilter(f);
+		setKbdIndex(null);
 		window.localStorage.setItem(KIND_FILTER_KEY, f);
 	}, []);
 	const pathname = usePathname();
 	const router = useRouter();
-	const { open: openSettings } = useSettingsDialog();
-
-	/* New session (owner, 2026-09-13): NO POST — the button opens the
-	   sessionless draft view; the session is created only when the first
-	   message is sent (and that message becomes its title). Search: a
-	   client-side filter over the poll snapshot — no server round trip. */
-	const newSession = useCallback(() => {
-		router.push("/chat/new");
-	}, [router]);
-
 	/* FUZZY (owner round 8, 2026-10-05): subsequence match ranked by
 	 * fuzzyScore — prefix beats word-boundary beats scattered. FOLDERS
 	 * (approved plan): the list is the shared source organization's tree;
@@ -511,9 +527,10 @@ function SessionsSidebar() {
 	}, [searching, query, openFolders, setFolderOpen]);
 	const tree = useMemo(() => {
 		if (!chats) return null;
-		const include = kindFilter === "all" ? undefined : (c: ChatListItem) => matchesSessionFilter(c.kind, kindFilter);
+		const include = (c: ChatListItem) =>
+			(!coursePaths || coursePaths.has(`/chat/${c.id}`)) && matchesSessionFilter(c.kind, kindFilter);
 		return buildSessionTree(chats, organization, { query, include });
-	}, [chats, kindFilter, organization, query]);
+	}, [chats, coursePaths, kindFilter, organization, query]);
 	const rows = useMemo(() => tree && flattenSessionTree(tree, isFolderOpen), [tree, isFolderOpen]);
 	// The keyboard walk follows the visible session rows in tree order.
 	const shown = useMemo(() => rows?.flatMap((r) => r.type === "session" ? [r.session] : []) ?? null, [rows]);
@@ -620,7 +637,6 @@ function SessionsSidebar() {
 	   follows whatever the query + kind filter leave. Mouse and keyboard
 	   coexist: hovering doesn't claim, a click or an open clears the
 	   selection. */
-	const [kbdIndex, setKbdIndex] = useState<number | null>(null);
 	const searchRef = useRef<HTMLInputElement>(null);
 	const listRef = useRef<HTMLDivElement>(null);
 
@@ -699,17 +715,30 @@ function SessionsSidebar() {
 		[pathname, router],
 	);
 
+	// Wait for React to remove inert before focusing a previously closed sidebar.
+	const focusRequested = useRef(false);
 	useEffect(() => {
+		const focus = () => {
+			if (!isInteractionScopeEligible(searchRef.current, interactions)) return;
+			searchRef.current?.focus();
+		};
+		if (open && focusRequested.current) {
+			focusRequested.current = false;
+			focus();
+		}
 		const onFocusSearch = () => {
 			if (interactions.getActiveModal() || interactions.getTopLayer()?.kind === "popup") return;
-			if (!open) toggle();
-			// A clipped (overflow-hidden) input still focuses — the sidebar's
-			// slide-in doesn't gate the keystroke.
-			requestAnimationFrame(() => { if (isInteractionScopeEligible(searchRef.current, interactions)) searchRef.current?.focus(); });
+			if (!open) {
+				focusRequested.current = true;
+				toggle();
+				return;
+			}
+			if (fullPage && sidebarOpen && window.innerWidth <= 760) toggle();
+			focus();
 		};
 		window.addEventListener("lh:kbd-sessions-search", onFocusSearch);
 		return () => window.removeEventListener("lh:kbd-sessions-search", onFocusSearch);
-	}, [open, toggle, interactions]);
+	}, [open, toggle, interactions, fullPage, sidebarOpen]);
 
 	// Keep the kbd-selected row in view.
 	const kbdId = kbdIndex === null ? null : shown?.[kbdIndex]?.id ?? null;
@@ -791,7 +820,14 @@ function SessionsSidebar() {
 			notes: scope.noteIds.length,
 			parentName: folder.parentId === null ? null : organization.folders.find((f) => f.id === folder.parentId)?.name ?? null,
 		};
-		setDeletingFolder({ id, name: folder.name, copy: folderDeleteCopy(input), scope });
+		const copy = folderDeleteCopy(input);
+		if (coursePaths) {
+			const outside = scope.chatIds.filter(chatId => !coursePaths.has(`/chat/${chatId}`)).length;
+			if (outside) {
+				copy.body = `This shared folder includes ${outside} ${outside === 1 ? "lecture" : "lectures"} outside this class. ${copy.body}`;
+			}
+		}
+		setDeletingFolder({ id, name: folder.name, copy, scope });
 	};
 
 	const renderTree = (nodes: SessionTreeNode<ChatListItem>[], depth: number): React.ReactNode => nodes.map((node, index) => {
@@ -800,7 +836,7 @@ function SessionsSidebar() {
 			const placedIn = organization ? placementOf(organization, c.id)?.folderId ?? null : null;
 			return (
 				<SourceDragRow key={c.id} kind="source" id={c.id} name={c.title} enabled={Boolean(organization) && renamingId !== c.id}
-					className="relative" style={{ marginLeft: sidebarRowBox(depth).marginLeft }} {...folderDrop.dropProps(placedIn)}>
+					className="k-lecture-row relative" style={{ marginLeft: sidebarRowBox(depth).marginLeft }} {...folderDrop.dropProps(placedIn)}>
 					{renamingId === c.id ? (
 						<RenameRow
 							chat={c}
@@ -811,6 +847,7 @@ function SessionsSidebar() {
 						/>
 					) : (
 						<SessionRow
+							courseName={courseNames?.get(`/chat/${c.id}`)}
 							chat={c}
 							depth={depth}
 							compact={compactSessionList}
@@ -823,6 +860,13 @@ function SessionsSidebar() {
 							}}
 							onContextMenu={(e) => openContext(e, c)}
 						/>
+					)}
+					{renamingId !== c.id && (
+						<button type="button" aria-label={`Actions for ${c.title || "Untitled lecture"}`}
+							className="k-row-actions" aria-expanded={ctxChatId === c.id}
+							onClick={(event) => ctxChatId === c.id ? setCtxChatId(null) : openContext(event, c)}>
+							<EllipsisIcon className="size-4" />
+						</button>
 					)}
 				</SourceDragRow>
 			);
@@ -865,98 +909,11 @@ function SessionsSidebar() {
 	});
 
 	return (
-		<aside
-			className={cn("sidebar-motion shrink-0 overflow-hidden duration-200", open ? "w-72" : "w-0")}
-			aria-hidden={!open}
-		>
-			<div className="flex h-full w-72 flex-col border-r bg-background">
-				{/* LH wordmark — the owner's header; close toggle sits at the edge.
-				    Merged chrome (2026-09-17): in Electron this band is the
-				    window's drag surface and starts after the traffic lights
-				    (.lh-lights-gutter); in the browser those classes are inert. */}
-				<div className="lh-drag lh-lights-gutter flex items-center justify-between px-4 py-3">
-					{/* The owner's mark (2026-09-17) replaces the "LH" text — still the
-					    home link, still vertically centered by the band's items-center.
-					    The 92px .lh-lights-gutter keeps it clear of the traffic lights
-					    with the lights' own edge-inset as the gap. */}
-					{/* Hover mirrors the ghost toggle buttons (owner ask, 2026-09-17):
-					    same size-9 chip geometry, same hover:bg-accent treatment. */}
-					<Hint
-						// Kept (owner, subtlety round 2026-09-25) but to the RIGHT
-						// of the logo, carrying its real shortcut: ⌘G jumps to
-						// the graph view (keyboard-shortcuts routes it to "/",
-						// the same destination as this logo).
-						label="Home"
-						action="jump-graph"
-						side="right"
-					>
-						<Link
-							href="/"
-							aria-label="Home"
-							className="lh-no-drag flex size-9 shrink-0 items-center justify-center rounded-md transition-colors hover:bg-accent hover:text-accent-foreground dark:hover:bg-accent/50"
-						>
-							<LhMark className="size-6" />
-						</Link>
-					</Hint>
-					<Hint label="Close sidebar" action="toggle-sidebar">
-						<Button
-							variant="ghost"
-							size="icon"
-							aria-label="Close sidebar"
-							onClick={toggle}
-							className="lh-no-drag"
-						>
-							<PanelLeftCloseIcon className="size-4" />
-						</Button>
-					</Hint>
-				</div>
-
-				{/* Core doors always lead explicit plugin sidebar placements. */}
-				<PluginSidebarActions>
-					<button
-						type="button"
-						data-testid="new-session"
-						title="Teaching"
-						onClick={() => void newSession()}
-						className="flex min-w-0 w-full items-center gap-1.5 rounded-md px-2 py-1.5 text-xs uppercase tracking-wider text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
-					>
-						<PlusIcon className="size-3 shrink-0" />
-						<span className="min-w-0 truncate">Teaching</span>
-						<span className="sr-only">create a new teaching session</span>
-					</button>
-					<button
-						type="button"
-						data-testid="new-session-practice"
-						title="Practice"
-						onClick={() => router.push("/chat/new?mode=practice")}
-						className="flex min-w-0 w-full items-center gap-1.5 rounded-md px-2 py-1.5 text-xs uppercase tracking-wider text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
-					>
-						<DumbbellIcon className="size-3 shrink-0" />
-						<span className="min-w-0 truncate">Practice</span>
-						<span className="sr-only">create a new practice session</span>
-					</button>
-					{/* Every session kind is a door (owner C3): plugin kinds
-					    follow the native pair, in plugin order. */}
-					{catalog.sessionKinds.map((kind) => (
-						<button
-							key={kind.id}
-							type="button"
-							data-testid={`new-session-kind-${kind.id}`}
-							title={kind.label}
-							onClick={() => router.push(`/chat/new?kind=${encodeURIComponent(kind.id)}`)}
-							className="flex min-w-0 w-full items-center gap-1.5 rounded-md px-2 py-1.5 text-xs uppercase tracking-wider text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
-						>
-							<SessionKindIcon icon={kind.icon} className="size-3" />
-							<span className="min-w-0 truncate">{kind.label}</span>
-							<span className="sr-only">create a new {kind.label} session</span>
-						</button>
-					))}
-				</PluginSidebarActions>
-
+		<section className={fullPage ? "k-list" : "k-quick-list"} aria-label="Lecture browser">
 				<div className="mx-3 mb-2 flex items-center gap-2">
-					<span className="text-xs uppercase tracking-widest text-muted-foreground/70">Sessions</span>
-					<Hint label="Search sessions" action="sessions-search" side="bottom">
-					<span className="relative flex-1">
+					{!fullPage && <span className="text-xs uppercase tracking-widest text-muted-foreground/70">Lectures</span>}
+					<Hint label="Search lectures" action="sessions-search" side="top">
+					<span className="relative min-w-0 flex-1">
 						<Input
 							ref={searchRef}
 							data-testid="session-search"
@@ -1007,8 +964,8 @@ function SessionsSidebar() {
 									e.currentTarget.blur();
 								}
 							}}
-							placeholder="Search…"
-							aria-label="Search sessions"
+							placeholder={fullPage ? "Search lectures" : "Search…"}
+							aria-label="Search lectures"
 							className="h-6 rounded-sm border-border bg-background pl-6 text-xs placeholder:text-muted-foreground/60"
 						/>
 						<SearchIcon className="pointer-events-none absolute left-1.5 top-1/2 size-3 -translate-y-1/2 text-muted-foreground/70" />
@@ -1043,6 +1000,7 @@ function SessionsSidebar() {
 							key={f}
 							type="button"
 							data-testid={`kind-filter-${f}`}
+							aria-pressed={kindFilter === f}
 							onClick={() => setFilter(f)}
 							className={cn(
 								"min-w-0 flex-1 truncate rounded-sm px-2 py-1 text-[11px] uppercase tracking-wider transition-colors",
@@ -1083,7 +1041,7 @@ function SessionsSidebar() {
 						<div className="px-4 py-4 text-xs text-muted-foreground">Loading…</div>
 					) : rows.length === 0 && (
 						<div className="px-4 py-4 text-xs text-muted-foreground">
-							{query.trim() ? "No sessions match." : "No sessions yet."}
+							{query.trim() || kindFilter !== "all" ? "No lectures match." : "No lectures yet."}
 						</div>
 					)}
 					{/* Empty space below the list: drop here to move out of all folders. */}
@@ -1093,31 +1051,6 @@ function SessionsSidebar() {
 							{...folderDrop.dropProps(null)} />
 					)}
 				</OverlayScrollArea>
-
-					{/* Background agents (owner, sidebar round): the section is
-					    ALWAYS here — empty means empty (the header sits alone); it
-					    populates and grows when processes run. The session list is
-					    flex-1, so this pins to the bottom. Sidebar closed = the
-					    learner opted out (no ambient signal, user decision). */}
-					<ActivitySection />
-
-					{/* Settings entry (settings-app wave): same row language as
-					    New session — quiet, bottom-pinned, opens the centered
-					    dialog (also mod+, in the keyboard registry). */}
-					<div className="px-3 pb-3 pt-1">
-						<Hint label="Settings" action="open-settings" side="right">
-							<button
-								type="button"
-								onClick={() => openSettings()}
-								data-testid="settings-entry"
-								className="flex items-center gap-1.5 rounded-md px-2 py-1.5 text-xs uppercase tracking-wider text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
-							>
-								<SettingsIcon className="size-3" />
-								Settings
-							</button>
-						</Hint>
-					</div>
-				</div>
 
 				{/* The context menu (wave 6 + the extraction-UX redesign): the
 				    coverage block above, then exactly two management actions
@@ -1250,7 +1183,7 @@ function SessionsSidebar() {
 					}}
 					onDeleted={onFolderDeleted}
 				/>
-			</aside>
+			</section>
 	);
 }
 
@@ -1262,8 +1195,9 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 		<HostRouteLifetimeProvider pathname={pathname}>
 		<HostContentRootContext.Provider value={contentRoot}>
 			<InteractionLayersProvider><SettingsDialogProvider>
+				<LibraryProvider>
 				<SessionsSidebar />
-				<FilePathDropZone className="relative isolate min-w-0 flex-1" onContentRoot={setContentRoot}>{children}</FilePathDropZone>
+				<FilePathDropZone className="relative isolate min-w-0 flex-1" onContentRoot={setContentRoot}>{children}</FilePathDropZone></LibraryProvider>
 				{/* The single document-level keydown listener (keyboard wave A) —
 				    after the content in the tree, but it's window-level so order only
 				    matters for the events it dispatches, never for DOM priority. */}

@@ -416,7 +416,7 @@ export function Home({
 										aria-pressed={mode === kind.id}
 										onClick={() => setMode(kind.id)}
 										className={
-											"flex min-w-0 items-center gap-1 rounded-sm px-2 py-0.5 text-[11px] uppercase tracking-wider transition-colors " +
+											"flex min-w-0 items-center gap-1 rounded-sm px-2 py-0.5 text-xs transition-colors " +
 											(mode === kind.id
 												? "bg-accent text-foreground"
 												: "text-muted-foreground hover:text-foreground")
