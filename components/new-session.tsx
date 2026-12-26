@@ -5,6 +5,8 @@ import { usePathname, useRouter } from "next/navigation";
 import { SurfaceRegion, usePageSurfaceBoundary, useSurfaceChromeStyle } from "./plugin-surfaces";
 import { RightPanelRegion, RightPanelRevealButton } from "./right-panel";
 import { Conversation, ConversationContent, ConversationEmptyState } from "@/components/ai-elements/conversation";
+import { study } from "./study-store";
+import { SourceImport } from "./source-import";
 import { Composer } from "@/components/composer";
 import { DictationBar, joinDictation, useDictation } from "@/components/dictation";
 import { useFieldCycle } from "@/components/field-cycle";
@@ -355,7 +357,8 @@ export function NewSession({ initialConfigured, mode = "teach", initialKind }: {
  const [sources,setSources] = useState("");
  type Course={semester:string;course:string;sources:string;sessions:{path:string;title:string}[]};
  const [classes,setClasses]=useState<Course[]>([]);
- useEffect(()=>{try{setClasses(JSON.parse(localStorage.getItem("keating-classes")||"[]"))}catch{}},[]);
+ useEffect(()=>{if(typeof location==="undefined")return;void study<Course>("classes").then(setClasses).catch(console.error);
+ const review=new URLSearchParams(location.search).get("review");if(review&&mode==="practice"&&!textRef.current)applyText("Test my unaided recall of "+review+" using an unfamiliar context. Do not name the target in the problem.")},[]);
  const current=classes.find(c=>c.semester===semester&&c.course===course);
  const context = [
   mode==="teach" ? "Review depth after probing: "+depth : "",
@@ -392,12 +395,12 @@ export function NewSession({ initialConfigured, mode = "teach", initialKind }: {
 		setStartError(false);
 		void startDraftSession(draft, fetch, mode === "practice" || pluginKindId ? (pluginKindId ?? "practice") : undefined, graphPicks ? picksRef.current : undefined,
 			starterRef.current, JSON.stringify(catalog?.slots.strong), files, start.signal, graphPicks, context)
-			.then((target) => {
+			.then(async (target) => {
 				start.signal.throwIfAborted();
 				if (target) {
  if(!pluginKindId&&course.trim()){
  const saved={semester,course,sources,sessions:[{path:target,title:draft},...(current?.sessions??[])]};
- try{localStorage.setItem("keating-classes",JSON.stringify([saved,...classes.filter(c=>c!==current)]))}catch{alert("Class could not be saved locally. The session will still open.")}
+ try{await study<Course>("classes",old=>{const same=(c:Course)=>c.course===course&&c.semester===semester;return [{...saved,sessions:[saved.sessions[0]!,...(old.find(same)?.sessions??[])]},...old.filter(c=>!same(c))]})}catch{alert("Class could not be saved locally. The session will still open.")}
  }
  router.push(target);
  }
@@ -422,6 +425,8 @@ export function NewSession({ initialConfigured, mode = "teach", initialKind }: {
  {current&&<div className="max-h-24 overflow-auto">{current.sessions.map(s=><a className="block underline" key={s.path} href={s.path}>{s.title||"Image session"}</a>)}</div>}
  <input placeholder="Semester" value={semester} onChange={e=>setSemester(e.target.value)}/>
  <input placeholder="Class (optional)" value={course} onChange={e=>setCourse(e.target.value)}/>
+ <button type="button" disabled={!course.trim()} onClick={async()=>{try{setClasses(await study<Course>("classes",old=>{const same=(c:Course)=>c.semester===semester&&c.course===course;return [{semester,course,sources,sessions:old.find(same)?.sessions??[]},...old.filter(c=>!same(c))]}))}catch(e){alert(String(e))}}}>Save class & sources</button>
+ <SourceImport append={line=>setSources(old=>[old,line].filter(Boolean).join("\n"))}/>
  <textarea placeholder="Source paths, links or notes sent to the tutor" value={sources} onChange={e=>setSources(e.target.value)}/>
  </div></details></div>}
 				busy={busy}

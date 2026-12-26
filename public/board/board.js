@@ -138,14 +138,65 @@ c.onwheel = (e) => {
     paint();
   }
 };
+const endpoint =
+  "/api/study/board-" + encodeURIComponent(location.search.slice(1));
+let etag,
+  writing = false,
+  pending,
+  debounce;
+async function sync() {
+  if (!etag || writing || !pending) return;
+  writing = true;
+  const body = pending;
+  pending = null;
+  try {
+    const res = await fetch(endpoint, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json", "If-Match": etag },
+      body,
+    });
+    if (!res.ok)
+      throw Error(
+        res.status === 412
+          ? "Board changed elsewhere. Reload before editing."
+          : "Board too large or server unavailable",
+      );
+    etag = res.headers.get("etag");
+  } catch (e) {
+    etag = null;
+    note.textContent = String(e) + " Local copy retained.";
+  } finally {
+    writing = false;
+    if (pending) void sync();
+  }
+}
+if (!remote) c.style.pointerEvents = "none";
 const db = indexedDB.open("keating-boards", 1);
+db.onerror = () => {
+  note.textContent = "Local storage unavailable";
+  c.style.pointerEvents = "auto";
+};
 db.onupgradeneeded = () => db.result.createObjectStore("boards");
 db.onsuccess = () => {
   if (remote) return;
   const req = db.result.transaction("boards").objectStore("boards").get(key);
-  req.onsuccess = () => {
-    if (req.result) load(req.result);
+  req.onsuccess = async () => {
+    try {
+      const res = await fetch(endpoint, { cache: "no-store" });
+      if (!res.ok) throw Error();
+      const state = await res.json();
+      etag = res.headers.get("etag");
+      if (state) load(state);
+      else if (req.result) {
+        load(req.result);
+        save(false);
+      }
+    } catch {
+      if (req.result) load(req.result);
+      note.textContent = "Local board only";
+    }
     fit();
+    c.style.pointerEvents = "auto";
   };
 };
 function load(state) {
@@ -159,6 +210,9 @@ function save(send = true) {
   const state = { items, paper: paper.value, dirty };
   if (!remote) {
     try {
+      pending = JSON.stringify(state);
+      clearTimeout(debounce);
+      debounce = setTimeout(sync, 120);
       const tx = db.result.transaction("boards", "readwrite");
       tx.onerror = () => (note.textContent = "Board storage failed");
       tx.objectStore("boards").put(state, key);
@@ -423,6 +477,7 @@ function connect(code) {
   socket.onclose = () => {
     note.textContent = "Disconnected";
     waiting = queued = false;
+    if (remote) setTimeout(() => connect(remote), 2500);
   };
   socket.onmessage = (e) => {
     const msg = JSON.parse(e.data);
@@ -472,3 +527,5 @@ if (remote) {
   $("attach").hidden = $("pair").hidden = true;
   connect(remote);
 }
+
+window.addEventListener("pagehide", () => void sync());

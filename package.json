@@ -25,7 +25,8 @@
 		"desktop:dev": "concurrently -k \"npm run dev\" \"LH_DEV_URL=http://localhost:3000 electron .\"",
 		"dev:fresh": "bash scripts/dev-fresh.sh",
 		"desktop:dist": "rm -rf dist .next/standalone && npm run build && node scripts/smoke-provider-runtime.mjs && node scripts/build-server.mjs && node scripts/smoke-server.mjs && DEVELOPER_DIR=${DEVELOPER_DIR:-/Applications/Xcode.app/Contents/Developer} APPLE_KEYCHAIN_PROFILE=LH_NOTARY APPLE_TEAM_ID=JS6XN22HY6 electron-builder --mac --arm64",
-		"board:pair": "node scripts/board-pair.mjs"
+		"board:pair": "node scripts/board-pair.mjs",
+		"ipad": "node scripts/ipad.mjs"
 	},
 	"dependencies": {
 		"@earendil-works/pi-agent-core": "1.10.0",
@@ -54,6 +55,8 @@
 		"dagre-d3-es": "7.0.14",
 		"electron-updater": "^6.8.9",
 		"embla-carousel-react": "^8.6.0",
+		"html-to-text": "^10.0.1",
+		"ipaddr.js": "^2.5.0",
 		"jose": "^6.2.12",
 		"katex": "0.18.2",
 		"linkedom": "^0.18.13",
@@ -94,6 +97,7 @@
 	"devDependencies": {
 		"@next/eslint-plugin-next": "^16.4.6",
 		"@tailwindcss/postcss": "^4.3.3",
+		"@types/html-to-text": "^9.0.4",
 		"@types/node": "^24.0.0",
 		"@types/qrcode": "^1.5.6",
 		"@types/react": "^19.2.18",

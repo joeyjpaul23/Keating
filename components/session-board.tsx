@@ -1,5 +1,6 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
+import { study } from "./study-store";
 import { createPortal } from "react-dom";
 export function SessionBoard({ attach }: { attach: (file: File) => boolean }) {
   const frame = useRef<HTMLIFrameElement>(null);
@@ -27,6 +28,29 @@ export function SessionBoard({ attach }: { attach: (file: File) => boolean }) {
           }),
         )
       ) {
+        const data = new FormData();
+        data.set("file", e.data.board, "snapshot.png");
+        const label = "Board · " + new Date().toLocaleString();
+        void fetch("/api/study/import", {
+          method: "POST",
+          headers: { "x-study-import": "1" },
+          body: data,
+        })
+          .then(async (res) => {
+            if (!res.ok) throw Error("Could not archive board snapshot");
+            const source = await res.json();
+            await study("references", (rows) => [
+              {
+                id: crypto.randomUUID(),
+                label,
+                text: label + " [source " + source.id + "] " + source.path,
+                path: "/chat/" + path,
+                image: "/api/study/source/" + source.id,
+              },
+              ...rows,
+            ]);
+          })
+          .catch((e) => alert(e.message));
         frame.current?.contentWindow?.postMessage("attached", location.origin);
         setOpen(false);
       } else alert("Image too large. Select a smaller region.");
