@@ -4,7 +4,7 @@ import { PassThrough } from "node:stream";
 import test from "node:test";
 import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
 
-import { buildAcpPromptBlocks, isLearnHarnessPermissionRequest } from "../src/agent/antigravity/acp-agent.ts";
+import { buildAcpPromptBlocks, isKeatingPermissionRequest } from "../src/agent/antigravity/acp-agent.ts";
 import { AcpClient } from "../src/agent/antigravity/acp-client.ts";
 import { resolveAntigravityBinary } from "../src/agent/antigravity/binary.ts";
 import { inspectAntigravityInstallation } from "../src/agent/antigravity/installation.ts";
@@ -62,14 +62,14 @@ test("toAcpPromptBlocks preserves text and images", () => {
 
 test("permission requires the exact registered MCP tool name, never the displayed title", () => {
 	const tools = [{ name: "ask_user_question" }];
-	assert.equal(isLearnHarnessPermissionRequest({ toolCall: { name: "mcp_learnharness_ask_user_question" } }, tools), true);
-	assert.equal(isLearnHarnessPermissionRequest({ toolCall: { name: "mcp_learnharness_ask_user_question_extra" } }, tools), false);
-	assert.equal(isLearnHarnessPermissionRequest({ toolCall: { name: "mcp_learnharness_probe" } }, tools), false);
-	assert.equal(isLearnHarnessPermissionRequest({ toolCall: { title: "Run mcp_learnharness_ask_user_question" } }, tools), false);
-	assert.equal(isLearnHarnessPermissionRequest({ toolCall: { name: "ls" } }, tools), false);
-	assert.equal(isLearnHarnessPermissionRequest({ toolCall: { name: "run_command", title: "Run mcp_learnharness_ask_user_question" } }, tools), false);
-	assert.equal(isLearnHarnessPermissionRequest({ toolCall: { name: "mcp_learnharness_ask_user_question", title: "Run mcp_learnharness_other" } }, [...tools, { name: "other" }]), false);
-	assert.equal(isLearnHarnessPermissionRequest({ toolCall: { name: "mcp_learnharness_ask_user_question", title: "Run mcp_learnharness_ask_user_question" } }, tools), true);
+	assert.equal(isKeatingPermissionRequest({ toolCall: { name: "mcp_learnharness_ask_user_question" } }, tools), true);
+	assert.equal(isKeatingPermissionRequest({ toolCall: { name: "mcp_learnharness_ask_user_question_extra" } }, tools), false);
+	assert.equal(isKeatingPermissionRequest({ toolCall: { name: "mcp_learnharness_probe" } }, tools), false);
+	assert.equal(isKeatingPermissionRequest({ toolCall: { title: "Run mcp_learnharness_ask_user_question" } }, tools), false);
+	assert.equal(isKeatingPermissionRequest({ toolCall: { name: "ls" } }, tools), false);
+	assert.equal(isKeatingPermissionRequest({ toolCall: { name: "run_command", title: "Run mcp_learnharness_ask_user_question" } }, tools), false);
+	assert.equal(isKeatingPermissionRequest({ toolCall: { name: "mcp_learnharness_ask_user_question", title: "Run mcp_learnharness_other" } }, [...tools, { name: "other" }]), false);
+	assert.equal(isKeatingPermissionRequest({ toolCall: { name: "mcp_learnharness_ask_user_question", title: "Run mcp_learnharness_ask_user_question" } }, tools), true);
 });
 
 test("AcpClient replies to session/request_permission for both string and numeric JSON-RPC ids", async t => {
@@ -92,7 +92,7 @@ test("AcpClient replies to session/request_permission for both string and numeri
 		written.push(chunk.toString("utf8"));
 	});
 
-	const client = new AcpClient(child, params => isLearnHarnessPermissionRequest(params, [{ name: "ask_user_question" }]));
+	const client = new AcpClient(child, params => isKeatingPermissionRequest(params, [{ name: "ask_user_question" }]));
 
 	stdout.write(`${JSON.stringify({
 		jsonrpc: "2.0",

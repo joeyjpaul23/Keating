@@ -124,7 +124,7 @@ test("a free session runs ordinary tools, pauses for a question and resumes over
 	assert.equal(first.method, "session/new");
 	assert.deepEqual(first.names, gatedDefaults, "the first loadout has no quiz, problem, conclude, plan or probe_done tools");
 	const base = readFileSync(new URL("../src/agent/system-prompt.md", import.meta.url), "utf8").trim();
-	assert.equal(first.system, `${base}\n\n---\n\nFREE KIND BODY\n\n---\n\nOTHER FREE INSTRUCTIONS\n\nFor learner files, use the LearnHarness file tools. If no LearnHarness file tool can read it or the result is unreadable, tell the learner what happened and ask for the file in a supported format. Don’t use a shell command to work around it.`);
+	assert.equal(first.system, `${base}\n\n---\n\nFREE KIND BODY\n\n---\n\nOTHER FREE INSTRUCTIONS\n\nFor learner files, use the Keating file tools. If no Keating file tool can read it or the result is unreadable, tell the learner what happened and ask for the file in a supported format. Don’t use a shell command to work around it.`);
 	assert.match(JSON.stringify(events().find(event => event.method === "ordinary-tool")?.result), /Ordinary tool response/);
 	assert.match(JSON.stringify(read(id).messages), /Ordinary tool response/);
 	assert.equal(events().find(event => event.method === "question-ack")?.accepted, true);
@@ -197,7 +197,7 @@ test("a free session runs ordinary tools, pauses for a question and resumes over
 	assert.deepEqual(setups().at(-1)?.names, recipeDefaults);
 	const forbidden = await create("recipe");
 	await run(forbidden, { type: "text", text: "FORBIDDEN TOOL CONTROL" });
-	assert.match(JSON.stringify(read(forbidden).messages), /Unknown LearnHarness tool: probe_done/);
+	assert.match(JSON.stringify(read(forbidden).messages), /Unknown Keating tool: probe_done/);
 });
 
 test("an unavailable free kind refuses sends, answers, retries, Continue, Side Question and a job wake before ACP", { timeout: 20_000 }, async () => {

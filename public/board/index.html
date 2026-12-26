@@ -1,0 +1,89 @@
+<!doctype html>
+<meta name="viewport" content="width=device-width, initial-scale=1" /><title>
+  Keating board
+</title>
+<style>
+  * {
+    box-sizing: border-box;
+  }
+  body {
+    margin: 0;
+    background: #deded9;
+    font: 14px system-ui;
+    height: 100dvh;
+    display: flex;
+    flex-direction: column;
+  }
+  header {
+    display: flex;
+    gap: 5px;
+    background: #fafaf7;
+    flex-wrap: wrap;
+    padding: 6px;
+  }
+  button,
+  select,
+  input {
+    font: inherit;
+    min-height: 38px;
+    border: 1px solid #ccc;
+    border-radius: 7px;
+    background: white;
+    color: #223;
+  }
+  canvas {
+    touch-action: none;
+    min-height: 0;
+    flex: 1;
+    width: 100%;
+  }
+  #attach {
+    background: #175c50;
+    color: white;
+  }
+  #note {
+    align-self: center;
+  }
+</style>
+<header>
+  <select id="tool" aria-label="Tool">
+    <option>Pen</option>
+    <option>Highlight</option>
+    <option>Eraser</option>
+    <option>Line</option>
+    <option>Arrow</option>
+    <option>Rectangle</option>
+    <option>Ellipse</option>
+    <option>Lasso</option>
+    <option>Move</option>
+    <option>Pan</option>
+    <option>Region</option>
+  </select>
+  <input type="color" value="#18294a" id="ink" aria-label="Color" /><input
+    type="range"
+    min="1"
+    max="16"
+    value="3"
+    id="size"
+    aria-label="Width"
+  />
+  <select id="paper" aria-label="Paper">
+    <option>Grid</option>
+    <option>Dots</option>
+    <option>Lines</option>
+    <option>Blank</option>
+  </select>
+  <button id="undo">Undo</button><button id="redo">Redo</button
+  ><button id="fit">Fit width</button><button id="plus">+</button
+  ><button id="minus">−</button> <button id="insert">Insert</button
+  ><input
+    hidden
+    type="file"
+    accept="image/*,application/pdf"
+    id="file"
+  /><button id="clear">Clear</button><button id="attach">Attach changes</button
+  ><button id="pair">Pair iPad</button><span id="note"></span>
+</header>
+<canvas></canvas>
+<dialog id="qr"><img alt="Pairing code" /><button>Close</button></dialog>
+<script type="module" src="board.js"></script>

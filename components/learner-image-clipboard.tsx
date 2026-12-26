@@ -1,6 +1,7 @@
 "use client";
 
 import { useLayoutEffect, useReducer, useState } from "react";
+import { SessionBoard } from "./session-board";
 import { XIcon } from "lucide-react";
 import { claimClipboardImages, ClipboardImageDraft, type ClipboardImage } from "./clipboard-images";
 import type { CaptureClipboardSubmission } from "./plugin-submission-adapters";
@@ -32,6 +33,7 @@ export function useLearnerImageClipboard(enabled: boolean, owner?: ClipboardImag
 	return {
 		images: hidden?.draft === draft ? draft.images.filter(image => !hidden.ids.has(image.id)) : draft.images,
 		notice: draft.notice,
+ attachBoard(file: File){draft.add([file]);refresh();return !draft.notice;},
 		capture: () => captureFrom(draft),
 		captureFrom,
 		remove: (id: number) => { draft.remove(new Set([id])); onRemove?.(); refresh(); },
@@ -69,7 +71,8 @@ export type LearnerImageClipboard = ReturnType<typeof useLearnerImageClipboard>;
 
 export function LearnerImageStrip({ clipboard }: { clipboard: LearnerImageClipboard }) {
 	return <>
-		{clipboard.images.length > 0 && <ul aria-label="Images to send" data-testid="pending-images" className="flex min-w-0 gap-2 overflow-x-auto px-2 pt-2">
+		<SessionBoard attach={clipboard.attachBoard}/>
+ {clipboard.images.length > 0 && <ul aria-label="Images to send" data-testid="pending-images" className="flex min-w-0 gap-2 overflow-x-auto px-2 pt-2">
 			{clipboard.images.map((image, index) => <ClipboardThumbnail key={image.id} image={image} label={image.file.name || `pasted image ${index + 1}`} remove={() => clipboard.remove(image.id)} />)}
 		</ul>}
 		{clipboard.notice && <p role="status" className="px-2 pt-1 text-xs text-muted-foreground">{clipboard.notice}</p>}

@@ -8,6 +8,7 @@ import { usePlugins } from "./plugins";
 import { SessionKindTag } from "./session-kind-icon";
 import { PluginSubmissionRunner, SubmissionModelEpoch, type SubmissionAttempt } from "./plugin-submission-runner";
 import { assertClipboardSubmissionFits, builtinClipboardSubmission, encodeClipboardImages, restoreSubmittedText, submissionImages, type BuiltinSubmissionCapture, type CaptureClipboardSubmission, type PrepareBuiltinSubmission, type PrepareThinkingSubmission, type PreparePluginQuestionSubmission, type PreparePluginProblemSubmission, type RestoreClearedThinking } from "./plugin-submission-adapters";
+import { References } from "./keating-references";
 import { ClipboardImageDraft } from "./clipboard-images";
 import { afterPathInputComposition, isPathInputComposing } from "./path-input";
 import { useLearnerImageClipboard } from "./learner-image-clipboard";
@@ -2394,7 +2395,10 @@ export function Chat({
 					    flight, vanishes when the graph is off. Click → the exact
 					    numbers. A session without a record has no coverage ring. */}
 					{hasRecord && <CoverageRing chatId={chatId} refreshKey={coverageTick} />}
-					<SessionKindTag kind={kind} initialAppearance={initialKindAppearance} />
+					<References scope={sessionFindScopeRef} insert={quote=>applyText([textRef.current,quote].filter(Boolean).join("\n"))}/>
+ {kind==="teach" && !pending && !activeProblem && <select aria-label="Lesson controls" className="lh-no-drag text-xs" value="" onChange={event=>{if(event.target.value)void prepareText(event.target.value)}}>
+ <option value="">Adjust lesson</option>{["Go back further","I already know this","Explain differently","Give me another example"].map(v=><option key={v}>{v}</option>)}</select>}
+ <SessionKindTag kind={kind} initialAppearance={initialKindAppearance} />
 					<PluginSessionTopBarActions readContext={actionContext} captureContext={captureActionContext} refreshRef={refreshPluginActions} />
 				</TopBar>
 

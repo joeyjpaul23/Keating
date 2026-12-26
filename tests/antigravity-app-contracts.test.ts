@@ -377,7 +377,7 @@ test("native PDF reader receives page images and counts consulted pages through 
 	assert.deepEqual(usages, [16]);
 });
 
-test("native history never runs LearnHarness summarization at preflight or settle", async () => {
+test("native history never runs Keating summarization at preflight or settle", async () => {
 	const chat = chatStore.createChat("Native compaction");
 	const messages = [newUserMessage("History that native AGY owns ".repeat(10_000))];
 	chatStore.saveMessages(chat.id, messages);

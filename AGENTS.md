@@ -1,3 +1,33 @@
+# Keating
+
+Personal learning harness built from LearnHarness. Keep the spine intact unless the owner asks to change it.
+
+## Spine
+
+- Probe current understanding and pin down the goal.
+- Plan the minimal dependency tree.
+- Teach one reasoning step at a time: predict, explain, check, repair.
+- Practice retrieval from inactive cues, with minimal hints.
+- Store propositions and reasoning chains as coverage context. Do not treat graph presence as mastery.
+- Treat learner thinking as the primary evidence of understanding.
+
+## Where to look
+
+- Teaching theory: `docs/teaching-methodology.md`
+- Runtime: `docs/architecture.md`
+- Prompts: `src/agent/prompts/`
+- Agents: `src/agent/teacher-agent.ts`
+- Graph: `src/core/graph.ts`, `src/store/`
+- Owner direction and deferred work: `docs/direction.md`
+
+## License
+
+This tree is AGPL-3.0-only because it is derived from LearnHarness. Keep LICENSE and NOTICE with the source.
+
+## Next.js
+
+This project uses a current Next.js with breaking changes from older versions. Read `node_modules/next/dist/docs/` before changing framework code.
+
 <!-- BEGIN:nextjs-agent-rules -->
 
 ## This is NOT the Next.js you know
@@ -7,9 +37,3 @@ This version has breaking changes — APIs, conventions, and file structure may 
 This block is written and re-added by `next dev` — verify at `node_modules/next/dist/server/lib/generate-agent-files.js`. Removing it from a diff only re-creates the uncommitted change; committing it with your work keeps the tree clean.
 
 <!-- END:nextjs-agent-rules -->
-
-# No guessing
-
-All design authority belongs to the human. **Never guess a design or implementation decision.** If anything is ambiguous — naming, behavior, data shapes, UX, defaults, scope boundaries, prompt wording — STOP and ask with the ask-user-question tool before proceeding. If you are "a little unsure," you are unsure: ask. A wrong guess is far more expensive than a question. Ask early, ask specific, one question per call.
-
-Concretely: first investigate and plan rigorously (asking the user design questions along the way), get the plan approved by the user, and only then implement. Implementation should be mechanical execution of an approved plan — not interpretation.

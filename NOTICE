@@ -1,0 +1,16 @@
+Keating
+Copyright for the original LearnHarness work: Amos Blomqvist and LearnHarness contributors.
+
+This project is a derivative of LearnHarness:
+https://github.com/amosblomqvist/learnharness
+
+Upstream commit used for this import:
+125f43edeb60c0b81ea08b521ae0ffbc6242c0fc
+"Let plugins add their own teaching, practice and free session types (#1745)"
+
+Keating keeps the LearnHarness learning spine: probe, plan, one-step teaching,
+practice, thinking-first assessment, and the proposition/reasoning-chain graph.
+
+Modifications in this tree include the product name and project documentation.
+The software remains licensed under the GNU Affero General Public License v3.0.
+See LICENSE.
