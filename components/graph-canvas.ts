@@ -56,6 +56,7 @@ import { zoom, zoomIdentity, type ZoomBehavior, type ZoomTransform } from "d3-zo
 import type { Simulation, SimulationLinkDatum } from "d3-force";
 import { contours } from "d3-contour";
 import { groupColors, type Pt } from "./cluster-geometry.ts";
+import { areaNode, buildMapLayout, HEADING_LINE, HEADING_WEIGHT, mapLevelAt, mapLevelScale, mapLevelWeights, NODE_OFFSET, ROW_FONT, type MapBlock, type MapRadial, type MapLayout, type MapRect } from "./graph-map.ts";
 import type { RenderedMode } from "@/src/core";
 import {
 	CHARGE_STRENGTH,
@@ -149,6 +150,10 @@ export interface CanvasData {
 	/** Grouping mode: "semantic" uses the 4-level semantic zoom hierarchy when
 	 *  available; "session" uses birth-session origin clusters. */
 	clusterMode?: "semantic" | "session";
+	/** "map" places nodes by subject and "radial" radiates them from one
+	 *  starting node (graph-map.ts); otherwise the given node positions are
+	 *  drawn and the live physics runs. */
+	layout?: "map" | "radial" | "physics";
 	colors: CanvasColors;
 	/** Body font family (labels must match the app typography). */
 	fontFamily: string;
@@ -659,6 +664,15 @@ const REGION_LABEL_GAP = 8;
 /** Node names below this on-screen size are texture, not text. */
 const LEGIBLE_LABEL_PX = 6;
 
+/** The largest a map heading is drawn, screen px per level: past it, zooming in
+ *  makes room instead of bigger words. */
+const MAP_HEADING_CAP: Record<1 | 2 | 3 | 4, number> = { 1: 44, 2: 32, 3: 22, 4: 16 };
+/** Map text fades in from this on-screen size, and is never drawn smaller. */
+const MAP_TEXT_FROM = 6;
+/** Palette slots for domains, largest domain first: the calm hues lead. */
+const MAP_COLOR_ORDER = [1, 3, 4, 0, 6, 7, 9, 8, 5, 2];
+const mapTextAlpha = (px: number): number => clamp01((px - MAP_TEXT_FROM) / 2.5);
+
 // ─── The renderer ───────────────────────────────────────────────────────────
 
 export class GraphCanvasRenderer {
@@ -681,6 +695,14 @@ export class GraphCanvasRenderer {
 	private worldBBox: { minX: number; maxX: number; minY: number; maxY: number } | null = null;
 
 	private data: CanvasData | null = null;
+	/** The map, when that is the layout. */
+	private map: MapLayout | null = null;
+	/** Color per domain on the map. */
+	private mapColors = new Map<string, string>();
+	/** Premises and conclusions of each proposition, for the hover. */
+	private mapTies = new Map<string, Set<string>>();
+	/** The area under the pointer while names are too small to read. */
+	private hoverArea: string | null = null;
 	/** id -> node for the current data (avoids O(n^2) scans). */
 	private nodeById = new Map<string, CanvasNode>();
 	private settings: GraphRenderSettings | null = null;
@@ -862,7 +884,9 @@ export class GraphCanvasRenderer {
 	// ── Public API ──
 
 	setData(data: CanvasData): void {
+		const before = this.data?.layout;
 		this.data = data;
+		this.buildMap();
 		this.nodeById = new Map(data.nodes.map((n) => [n.id, n]));
 		let minX = Infinity;
 		let minY = Infinity;
@@ -874,8 +898,18 @@ export class GraphCanvasRenderer {
 			if (n.x > maxX) maxX = n.x;
 			if (n.y > maxY) maxY = n.y;
 		}
+		if (this.map) {
+			minX = 0;
+			minY = 0;
+			maxX = this.map.w;
+			maxY = this.map.h;
+		}
 		this.worldBBox = { minX, maxX, minY, maxY };
-		if (!this.hasFit && data.nodes.length > 0) this.fit();
+		// A remembered camera can point past a map that has since reflowed.
+		const { x: tx, y: ty, k } = this.transform;
+		const lost = this.map !== null && this.viewW > 0 &&
+			(maxX * k + tx < 80 || minX * k + tx > this.viewW - 80 || maxY * k + ty < 80 || minY * k + ty > this.viewH - 80);
+		if (data.nodes.length > 0 && (!this.hasFit || lost || (before !== undefined && before !== data.layout))) this.fit();
 		// The camera may be user-restored (constructor initialCamera) — the
 		// gate's "1×" reference still needs the fresh bbox's fit zoom.
 		else this.refreshFitZoom();
@@ -894,6 +928,54 @@ export class GraphCanvasRenderer {
 		this.geoVersion++; // new data → rebuild world geometry
 		this.regionBuiltVersion = -1;
 		this.markDirty();
+	}
+
+	/** Lay the graph out by subject and move every node to its place. */
+	private buildMap(): void {
+		const data = this.data;
+		this.map = null;
+		if (!data || (data.layout !== "map" && data.layout !== "radial") || data.nodes.length === 0) return;
+		const nodes = data.nodes.filter((n) => !isImpNodeId(n.id));
+		const edges = data.logicalEdges ?? data.edges;
+		const inChain = new Set((data.impLinks ?? []).map((l) => l.id));
+		const ctx = this.ctx;
+		const prevFont = ctx.font;
+		const map = buildMapLayout({
+			nodes,
+			edges,
+			arguments: [
+				...(data.impLinks ?? []),
+				// Arguments with one premise have no implication node of their own.
+				...data.edges.filter((e) => !inChain.has(e.from) && !inChain.has(e.to)).map((e) => ({ premises: [e.from], conclusion: e.to })),
+			],
+			clusters: this.isSemanticActive()
+				? data.semanticClusters!
+				: data.clusters.map((c) => ({ id: c.id, level: 2 as const, label: c.label ?? "Removed source", path: [], parentId: null, members: c.members, propositionCount: c.members.length })),
+			measure: (text, font, weight) => {
+				ctx.font = `${weight} ${font}px ${data.fontFamily}`;
+				return ctx.measureText(text).width;
+			},
+			wrap: wrapRegionLabel,
+			shape: data.layout,
+		});
+		ctx.font = prevFont;
+		this.map = map;
+		const domains = map.blocks.filter((b) => b.domain === b.id).sort((a, b) => b.members.length - a.members.length || (a.id < b.id ? -1 : 1));
+		this.mapColors = new Map(domains.map((b, i) => [b.id, data.colors.groups[MAP_COLOR_ORDER[i % MAP_COLOR_ORDER.length]! % data.colors.groups.length]!]));
+		this.hoverArea = null;
+		this.mapTies = new Map();
+		for (const e of edges) {
+			for (const [a, b] of [[e.from, e.to], [e.to, e.from]] as const) {
+				const set = this.mapTies.get(a) ?? new Set<string>();
+				set.add(b);
+				this.mapTies.set(a, set);
+			}
+		}
+		for (const n of data.nodes) {
+			const row = map.rows.get(n.id);
+			n.x = row ? row.x - NODE_OFFSET : 0;
+			n.y = row ? row.y + ROW_FONT / 2 : 0;
+		}
 	}
 
 	/** The groups drawn at the current zoom, each with its color. */
@@ -921,11 +1003,34 @@ export class GraphCanvasRenderer {
 		const h = this.canvas.clientHeight;
 		if (w < 10 || h < 10) return;
 		const targetK = Math.min(
-			Math.max(zoomScaleForSemanticLevel(this.kFit, this.settings.labelZoom, level), 0.02),
+			Math.max(this.map ? mapLevelScale(this.kFit, level) : zoomScaleForSemanticLevel(this.kFit, this.settings.labelZoom, level), 0.02),
 			40,
 		);
 		const cy = this.worldBBox ? frameTransform(this.worldBBox, w, h).cy : h / 2;
-		this.zoomTarget = { k: targetK, x: w / 2, y: cy };
+		if (this.map?.radial) {
+			// Bring the start, or the node nearest the middle, to the middle.
+			const now = this.transform;
+			const off = (b: MapBlock) => Math.hypot(areaNode(b).x * now.k + now.x - w / 2, areaNode(b).y * now.k + now.y - cy);
+			const next = level === 1 ? null : this.map.blocks.filter((b) => b.level === Math.min(level, 3)).sort((a, b) => off(a) - off(b))[0];
+			const goal = !next ? this.map.radial.center : level < 4 ? areaNode(next) : { x: next.x + next.w / 2, y: next.y + Math.min(next.h / 2, (h * 0.3) / targetK) };
+			// Zooming about this fixed point ends with the goal in the middle.
+			const grow = targetK / now.k;
+			if (Math.abs(grow - 1) < 0.01) {
+				select(this.canvas).call(this.zoomBehavior.transform, zoomIdentity.translate(w / 2 - goal.x * targetK, cy - goal.y * targetK).scale(targetK));
+				return;
+			}
+			this.zoomTarget = { k: targetK, x: (w / 2 - (goal.x * now.k + now.x) * grow) / (1 - grow), y: (cy - (goal.y * now.k + now.y) * grow) / (1 - grow) };
+			this.lastTickAt = performance.now();
+			this.markDirty();
+			return;
+		}
+		// On the map, zoom toward the area nearest the middle, not a blank spot.
+		const { x: tx, y: ty, k } = this.transform;
+		const target = (this.map?.blocks ?? [])
+			.filter((b) => b.level === Math.min(level, 4))
+			.map((b) => ({ x: Math.min(Math.max(w / 2, b.x * k + tx), (b.x + b.w) * k + tx), y: Math.min(Math.max(cy, b.y * k + ty), (b.y + b.h) * k + ty) }))
+			.sort((a, b) => Math.hypot(a.x - w / 2, a.y - cy) - Math.hypot(b.x - w / 2, b.y - cy))[0];
+		this.zoomTarget = { k: targetK, x: target?.x ?? w / 2, y: target?.y ?? cy };
 		this.lastTickAt = performance.now();
 		this.markDirty();
 	}
@@ -947,7 +1052,7 @@ export class GraphCanvasRenderer {
 		if (pts.length === 1) {
 			const node = pts[0]!;
 			const targetK = Math.min(
-				Math.max(zoomScaleForSemanticLevel(this.kFit, this.settings.labelZoom, 5), this.transform.k, 0.02),
+				Math.max(this.map ? mapLevelScale(this.kFit, 5) : zoomScaleForSemanticLevel(this.kFit, this.settings.labelZoom, 5), this.transform.k, 0.02),
 				40,
 			);
 			const { cy } = frameTransform({ minX: node.x, maxX: node.x, minY: node.y, maxY: node.y }, w, h);
@@ -969,8 +1074,12 @@ export class GraphCanvasRenderer {
 			if (n.x > maxX) maxX = n.x;
 			if (n.y > maxY) maxY = n.y;
 		}
+		this.frame({ minX, maxX, minY, maxY });
+	}
+
+	private frame(box: { minX: number; maxX: number; minY: number; maxY: number }): void {
 		// A closer cap than the whole graph's: this is a request to zoom in.
-		const t = frameTransform({ minX, maxX, minY, maxY }, w, h, 60, MAX_FRAME_SCALE * 2);
+		const t = frameTransform(box, this.canvas.clientWidth, this.canvas.clientHeight, 60, MAX_FRAME_SCALE * 2);
 		select(this.canvas).call(
 			this.zoomBehavior.transform,
 			zoomIdentity.translate(t.x, t.y).scale(t.k),
@@ -1056,6 +1165,8 @@ export class GraphCanvasRenderer {
 			(s) => ctx.measureText(s).width,
 		);
 		ctx.font = prevFont;
+		// Headings take room on the map, so a new name lays it out again.
+		if (changed && this.map && !this.isSemanticActive()) this.buildMap();
 		if (changed) this.markDirty();
 	}
 
@@ -1152,7 +1263,12 @@ export class GraphCanvasRenderer {
 		}
 		const node = this.pickAt(pos.x, pos.y);
 		if ((node?.id ?? null) !== this.hoverId) this.setHover(node?.id ?? null);
-		this.canvas.style.cursor = node ? "pointer" : "";
+		const area = this.map && !node && !this.downPos ? this.mapLinkAreaAt(pos.x, pos.y) : null;
+		if (area !== this.hoverArea) {
+			this.hoverArea = area;
+			this.markDirty();
+		}
+		this.canvas.style.cursor = node || (this.map && this.mapAreaAt(pos.x, pos.y)) ? "pointer" : "";
 	};
 
 	private onPointerDown = (e: PointerEvent) => {
@@ -1163,7 +1279,7 @@ export class GraphCanvasRenderer {
 		if (e.button !== 0) return;
 		const pos = this.eventPos(e);
 		const node = this.pickAt(pos.x, pos.y);
-		if (node && this.sim) {
+		if (node && this.sim) { // no sim on the map: a press there pans or selects
 			// Node press: pin the node (at ITS OWN position — the cursor
 			// may be inside the pick pad, off-center). preventDefault kills
 			// the compatibility mousedown, so d3-zoom never starts a pan.
@@ -1225,8 +1341,13 @@ export class GraphCanvasRenderer {
 		this.downPos = null;
 		if (moved > CLICK_SLOP) return; // that was a drag (pan), not a click
 		const node = this.pickAt(pos.x, pos.y);
-		if (node) this.callbacks.onSelect(node.id, pos);
-		else this.callbacks.onStageClick();
+		if (node) {
+			this.callbacks.onSelect(node.id, pos);
+			return;
+		}
+		this.callbacks.onStageClick();
+		const area = this.mapAreaAt(pos.x, pos.y);
+		if (area) this.frame({ minX: area.x, maxX: area.x + area.w, minY: area.y, maxY: area.y + area.h });
 	};
 
 	/** Right-click: pick the node under the pointer, hand the position to
@@ -1241,6 +1362,10 @@ export class GraphCanvasRenderer {
 	private onPointerLeave = () => {
 		if (this.dragId) return; // pointer capture keeps the drag alive
 		this.downPos = null;
+		if (this.hoverArea) {
+			this.hoverArea = null;
+			this.markDirty();
+		}
 		this.setHover(null);
 	};
 
@@ -1251,10 +1376,62 @@ export class GraphCanvasRenderer {
 		return { x: e.clientX - rect.left, y: e.clientY - rect.top };
 	}
 
+	/** The deepest map area under a screen point that fills less than most of
+	 *  the view, so a click always moves one step closer. */
+	private mapAreaAt(px: number, py: number): MapBlock | null {
+		if (!this.map) return null;
+		const { x: tx, y: ty, k } = this.transform;
+		const x = (px - tx) / k;
+		const y = (py - ty) / k;
+		const under = this.mapAreasUnder(x, y);
+		// Domain first; the first one that is not already framed.
+		under.sort((a, b) => a.level - b.level);
+		return under.find((b) => b.w * k < this.viewW * 0.6 && b.h * k < this.viewH * 0.45) ?? null;
+	}
+
+	/** Every area at a world point. Branching areas interleave in the radial layout, so
+	 *  there it is the node under the pointer, or the topic and what holds it. */
+	private mapAreasUnder(x: number, y: number): MapBlock[] {
+		const map = this.map!;
+		const at = (b: MapBlock) => x >= b.x && x <= b.x + b.w && y >= b.y && y <= b.y + b.h;
+		if (!map.radial) return map.blocks.filter(at);
+		const reach = 12 / this.transform.k;
+		const deepest = mapLevelWeights(this.kFit, this.transform.k)[2] > 0.5 ? 2 : 3;
+		const near = (b: MapBlock) => Math.hypot(areaNode(b).x - x, areaNode(b).y - y);
+		const node = map.blocks.filter((b) => b.level <= deepest && near(b) < reach).sort((a, b) => near(a) - near(b))[0];
+		if (node) return [node];
+		const topic = map.blocks.find((b) => (b.level === 3 || b.lines.length > 0 && b.level < 3) && at(b));
+		return topic ? map.blocks.filter((b) => b.level <= topic.level && b.members.includes(topic.members[0]!)) : [];
+	}
+
+	/** The level whose nodes and links lead: disciplines from afar, then topics. */
+	private mapLinkLevel(): 2 | 3 {
+		return mapLevelWeights(this.kFit, this.transform.k)[2] > 0.5 ? 2 : 3;
+	}
+
+	private mapLinkAreaAt(px: number, py: number): string | null {
+		const { x: tx, y: ty, k } = this.transform;
+		if (!this.map || mapLevelWeights(this.kFit, k).detail > 0.5) return null;
+		const x = (px - tx) / k;
+		const y = (py - ty) / k;
+		const level = this.mapLinkLevel();
+		return this.mapAreasUnder(x, y).find((b) => b.level === level)?.id ?? null;
+	}
+
 	private pickAt(px: number, py: number): CanvasNode | null {
 		if (!this.data || !this.settings) return null;
 		// Screen positions, filtered to visible nodes.
 		const { x: tx, y: ty, k } = this.transform;
+		if (this.map) {
+			if (mapTextAlpha(ROW_FONT * k) * mapLevelWeights(this.kFit, k).detail < 0.3) return null;
+			const x = (px - tx) / k;
+			const y = (py - ty) / k;
+			for (const row of this.map.rows.values()) {
+				if (y < row.y - 2 || y > row.y + row.h + 2 || x < row.x - NODE_OFFSET - 5 || x > row.x + row.w + 4) continue;
+				if (!this.visible || this.visible.has(row.id)) return this.nodeById.get(row.id) ?? null;
+			}
+			return null;
+		}
 		// Discs scale with the camera now: their screen radius is
 		// nodeSize × k/kFit; the ring pad stays a constant screen pad.
 		// nodeSize is world units now (2026-09-15): the on-screen hit radius
@@ -1521,7 +1698,7 @@ export class GraphCanvasRenderer {
 	 *  setPhysicsTuning. */
 	private buildSim(): void {
 		const data = this.data;
-		if (!data || data.nodes.length === 0) {
+		if (!data || data.nodes.length === 0 || this.map) {
 			this.sim = null;
 			this.simById = new Map();
 			return;
@@ -1876,6 +2053,267 @@ export class GraphCanvasRenderer {
 		});
 	}
 
+	/** The map: a quiet ground per domain, then the nodes and links of the level
+	 *  that suits the zoom. Only one level leads at a time, so the nodes on
+	 *  screen stay few and apart. */
+	private drawMap(map: MapLayout, data: CanvasData, settings: GraphRenderSettings, dpr: number): void {
+		const ctx = this.ctx;
+		const { x: tx, y: ty, k } = this.transform;
+		const level = mapLevelAt(this.kFit, k);
+		if (level !== this.lastReportedZoomLevel) {
+			this.lastReportedZoomLevel = level;
+			this.callbacks.onZoomLevelChange?.(level);
+		}
+		const view: MapRect = { x: -tx / k, y: -ty / k, w: this.viewW / k, h: this.viewH / k };
+		const inView = (r: MapRect) => r.x < view.x + view.w && r.x + r.w > view.x && r.y < view.y + view.h && r.y + r.h > view.y;
+		// A link with both nodes out of view would only be a line to nowhere.
+		const spans = (a: Pt, b: Pt) => [a, b].some((p) => inView({ x: p.x, y: p.y, w: 0, h: 0 }));
+		const visible = this.visible;
+		const shown = (id: string) => !visible || visible.has(id);
+		const present = (b: MapBlock) => (!visible || b.members.some((id) => visible.has(id)) ? 1 : 0.15);
+		const colorOf = (domain: string) => this.mapColors.get(domain) ?? data.colors.node;
+		const blocks = map.blocks.filter(inView);
+		const weights = mapLevelWeights(this.kFit, k);
+		const width = Math.max(settings.edgeWidth, 0);
+		const textColor = data.colors.hoverText;
+		/** A solid mark with soft corners. */
+		const mark = (p: Pt, size: number) => {
+			ctx.beginPath();
+			ctx.roundRect(p.x - size / 2, p.y - size / 2, size, size, size * 0.3);
+			ctx.fill();
+		};
+		/** One soft curve; the far end can carry an arrowhead. */
+		const curve = (p: Pt, q: Pt, head = 0) => {
+			const c = { x: (p.x + q.x) / 2 - (q.y - p.y) * 0.1, y: (p.y + q.y) / 2 + (q.x - p.x) * 0.1 };
+			ctx.beginPath();
+			ctx.moveTo(p.x, p.y);
+			ctx.quadraticCurveTo(c.x, c.y, q.x, q.y);
+			if (head > 0) {
+				const angle = Math.atan2(q.y - c.y, q.x - c.x);
+				for (const turn of [-0.45, 0.45]) {
+					ctx.moveTo(q.x, q.y);
+					ctx.lineTo(q.x - head * Math.cos(angle + turn), q.y - head * Math.sin(angle + turn));
+				}
+			}
+			ctx.stroke();
+		};
+
+		ctx.setTransform(dpr * k, 0, 0, dpr * k, dpr * tx, dpr * ty);
+		ctx.save();
+		ctx.lineCap = "round";
+		ctx.lineJoin = "round";
+		ctx.textAlign = "left";
+		ctx.textBaseline = "top";
+
+		// 1. Grounds: one per domain, and one per discipline once inside it.
+		const radial = map.radial;
+		if (radial) this.drawRadial(map, radial, data, present, width);
+		for (const b of blocks) {
+			if (b.level > 2 || radial) continue;
+			// Neutral, so color stays on the nodes and names.
+			ctx.globalAlpha = (b.level === 1 ? 0.035 : 0.03 * (1 - weights[2])) * present(b);
+			ctx.fillStyle = data.colors.node;
+			ctx.beginPath();
+			ctx.roundRect(b.x, b.y, b.w, b.h, Math.min((b.level === 1 ? 12 : 8) / k, 30));
+			ctx.fill();
+		}
+
+		// 2. Headings of the areas whose own node has given way to what is inside.
+		const taken: MapRect[] = [];
+		const free = (r: MapRect) => taken.every((t) => r.x >= t.x + t.w || r.x + r.w <= t.x || r.y >= t.y + t.h || r.y + r.h <= t.y);
+		const headings = blocks.map((b) => ({
+			b,
+			alpha: mapTextAlpha(b.font * k) * present(b) * (b.level === 1 ? 1 : b.level === 2 ? 1 - weights[2] : weights.detail),
+		})).filter(({ b, alpha }) => b.lines.length > 0 && alpha > 0.02).map((h) => {
+			const size = Math.min(h.b.font, MAP_HEADING_CAP[h.b.level] / k);
+			return { ...h, size, top: h.b.textY + h.b.lines.length * (h.b.font - size) * HEADING_LINE };
+		});
+		for (const { b, size, top } of headings) if (b.level < 3) taken.push({ x: b.textX, y: top, w: Math.max(...b.lines.map((l) => l.length)) * size * 0.6, h: b.lines.length * size * HEADING_LINE });
+
+		if (radial) taken.push({ x: radial.center.x - 16 / k, y: radial.center.y - 16 / k, w: 32 / k, h: 32 / k });
+
+		// 3. Disciplines, then topics, as nodes joined by the reasoning they share.
+		for (const at of [2, 3] as const) {
+			// In the radial layout a discipline is a fork in the branch, so it stays.
+			const alpha = radial && at === 2 ? 1 : weights[at];
+			if (alpha < 0.02) continue;
+			const focus = at === this.mapLinkLevel() && this.hoverArea ? map.blockById.get(this.hoverArea) : undefined;
+			const near = new Set(focus ? [focus.id, ...map.links[at].flatMap((l) => (l.from === focus.id || l.to === focus.id ? [l.from, l.to] : []))] : []);
+			if (width > 0) {
+				for (const link of map.links[at]) {
+					const a = map.blockById.get(link.from)!;
+					const b = map.blockById.get(link.to)!;
+					// A category that stops at its domain has no node of its own here.
+					if (a.level !== at || b.level !== at) continue;
+					const p = areaNode(a);
+					const q = areaNode(b);
+					if (!spans(p, q)) continue;
+					const touching = focus && (a.id === focus.id || b.id === focus.id);
+					// The branches already fill the view; shared reasoning shows on hover.
+					if (radial && !touching) continue;
+					ctx.globalAlpha = alpha * Math.min(present(a), present(b)) * (touching ? 0.95 : focus ? 0.08 : a.domain === b.domain ? 0.5 : 0.28);
+					ctx.strokeStyle = a.domain === b.domain ? colorOf(a.domain) : touching ? colorOf(focus.domain) : data.colors.edge;
+					ctx.lineWidth = (Math.min(4, 0.6 + Math.sqrt(link.count) * 0.6) * width) / k;
+					curve(p, q);
+				}
+			}
+			const nodes = (radial ? map.blocks.filter((b) => (b.level === at || (at === 2 && b.level === 1 && b.lines.length === 0)) && inView({ ...areaNode(b), w: 0, h: 0 })) : blocks.filter((b) => b.level === at)).sort((a, b) => (radial ? a.level - b.level : 0) || b.members.length - a.members.length || (a.id < b.id ? -1 : 1));
+			const px = at === 2 ? 12.5 : 12;
+			const line = (px * 1.2) / k;
+			ctx.font = `${at === 2 ? 600 : 500} ${px / k}px ${data.fontFamily}`;
+			const labels: { b: MapBlock; lines: string[]; x: number; y: number; alpha: number }[] = [];
+			for (const b of nodes) {
+				const p = areaNode(b);
+				const r = 9 / k;
+				taken.push({ x: p.x - r / 2, y: p.y - r / 2, w: r, h: r });
+			}
+			for (const b of nodes) {
+				const p = areaNode(b);
+				const size = (at === 2 ? Math.min(20, 7 + Math.sqrt(b.members.length) * 0.8) : Math.min(13, 6 + Math.sqrt(b.members.length) * 0.7)) / k;
+				const dim = focus && !near.has(b.id) ? 0.25 : 1;
+				ctx.globalAlpha = alpha * present(b) * dim;
+				ctx.fillStyle = colorOf(b.domain);
+				mark(p, size);
+				const wide = (text: string) => ctx.measureText(text).width;
+				const longest = Math.max(...b.label.split(/\s+/).map(wide));
+				const lines = wrapRegionLabel(b.label, Math.max(radial ? 0 : b.w * 0.78, 84 / k, longest + 1 / k), 2, wide);
+				const w = Math.max(...lines.map(wide));
+				const h = lines.length * line;
+				const gap = size / 2 + 5 / k;
+				// Beside the node, else on its other side, below or above. When every
+				// side is taken the larger areas keep their names.
+				const box = [
+					{ x: p.x + gap, y: p.y - h / 2, w, h },
+					{ x: p.x - gap - w, y: p.y - h / 2, w, h },
+					{ x: p.x - w / 2, y: p.y + gap, w, h },
+					{ x: p.x - w / 2, y: p.y - gap - h, w, h },
+				].find((side) => free(side) && ((side.x > view.x && side.x + w < view.x + view.w) || !inView({ x: p.x, y: p.y, w: 0, h: 0 })));
+				if (!box) continue;
+				taken.push(box);
+				labels.push({ b, lines, x: box.x, y: box.y, alpha: ctx.globalAlpha });
+			}
+			for (const l of labels) {
+				ctx.globalAlpha = l.alpha;
+				ctx.fillStyle = l.b.level === 1 ? colorOf(l.b.domain) : textColor;
+				l.lines.forEach((text, i) => fillLabel(ctx, text, l.x, l.y + i * line, data.colors.background, k));
+			}
+		}
+
+		for (const { b, alpha, size, top } of headings) {
+			ctx.globalAlpha = alpha;
+			ctx.font = `${HEADING_WEIGHT[b.level]} ${size}px ${data.fontFamily}`;
+			ctx.fillStyle = b.level === 3 ? textColor : colorOf(b.domain);
+			b.lines.forEach((text, i) => fillLabel(ctx, text, b.textX, top + i * size * HEADING_LINE, data.colors.background, k));
+		}
+
+		// 4. Propositions: the node, its name, and the arrows between them.
+		const detail = mapTextAlpha(ROW_FONT * k) * weights.detail;
+		const nodeOf = (id: string): Pt => {
+			const row = map.rows.get(id)!;
+			return { x: row.x - NODE_OFFSET, y: row.y + ROW_FONT / 2 };
+		};
+		const hoverId = this.hoverNode && this.hoverFade > 0.02 && shown(this.hoverNode.id) && map.rows.has(this.hoverNode.id) ? this.hoverNode.id : null;
+		const size = 2.4 * settings.nodeSize;
+		if (detail > 0.02) {
+			if (width > 0) {
+				ctx.lineWidth = width / k;
+				ctx.strokeStyle = data.colors.edge;
+				for (const e of map.crossings) {
+					if (!shown(e.from) || !shown(e.to)) continue;
+					const p = nodeOf(e.from);
+					const q = nodeOf(e.to);
+					if (!spans(p, q) || (radial && !(inView({ ...p, w: 0, h: 0 }) && inView({ ...q, w: 0, h: 0 })))) continue;
+					ctx.globalAlpha = detail * 0.3 * (1 - 0.7 * (hoverId ? this.hoverFade : 0));
+					curve(p, q);
+				}
+				ctx.lineWidth = (1.2 * width) / k;
+				for (const a of map.brackets) {
+					if (![a.conclusion, ...a.premises].every(shown)) continue;
+					const end = nodeOf(a.conclusion);
+					const ys = [end.y, ...a.premises.map((id) => nodeOf(id).y)];
+					const top = Math.min(...ys), bottom = Math.max(...ys);
+					if (!inView({ x: a.x, y: top, w: end.x - a.x, h: bottom - top })) continue;
+					ctx.globalAlpha = detail * 0.8;
+					ctx.strokeStyle = colorOf(a.domain);
+					ctx.beginPath();
+					const r = Math.min(3, (bottom - top) / 2, end.x - a.x);
+					for (const y of ys) {
+						// The outer ends turn into the line with a soft corner.
+						if (y === top || y === bottom) {
+							const turn = y === top ? r : -r;
+							ctx.moveTo(end.x, y);
+							ctx.lineTo(a.x + r, y);
+							ctx.quadraticCurveTo(a.x, y, a.x, y + turn);
+						} else {
+							ctx.moveTo(end.x, y);
+							ctx.lineTo(a.x, y);
+						}
+					}
+					ctx.moveTo(a.x, top + r);
+					ctx.lineTo(a.x, bottom - r);
+					const tip = end.x - size / 2 - 0.8;
+					ctx.moveTo(tip - 2.4, end.y - 2.2);
+					ctx.lineTo(tip, end.y);
+					ctx.lineTo(tip - 2.4, end.y + 2.2);
+					ctx.stroke();
+				}
+			}
+			ctx.globalAlpha = detail;
+			ctx.font = `400 ${ROW_FONT}px ${data.fontFamily}`;
+			for (const row of map.rows.values()) {
+				if (!shown(row.id) || !inView({ ...row, x: row.x - 14, w: row.w + 14 })) continue;
+				ctx.fillStyle = colorOf(row.domain);
+				mark(nodeOf(row.id), size);
+				ctx.fillStyle = textColor;
+				row.lines.forEach((text, i) => fillLabel(ctx, text, row.x, row.y + (i * row.h) / row.lines.length, data.colors.background, k));
+			}
+		}
+
+		// 5. Hover: the node, everything one step of reasoning away, and the links.
+		if (hoverId && detail > 0.02) {
+			const row = map.rows.get(hoverId)!;
+			ctx.fillStyle = ctx.strokeStyle = colorOf(row.domain);
+			ctx.lineWidth = 1.6 / k;
+			for (const id of [hoverId, ...(this.mapTies.get(hoverId) ?? [])]) {
+				const other = map.rows.get(id);
+				if (!other || !shown(id)) continue;
+				ctx.globalAlpha = this.hoverFade * (id === hoverId ? 0.3 : 0.18);
+				ctx.beginPath();
+				ctx.roundRect(other.x - NODE_OFFSET - 5, other.y - 2.5, other.w + NODE_OFFSET + 9, other.h + 2, 3);
+				ctx.fill();
+			}
+			ctx.globalAlpha = this.hoverFade * 0.9;
+			for (const e of map.crossings) if ((e.from === hoverId || e.to === hoverId) && shown(e.from) && shown(e.to)) curve(nodeOf(e.from), nodeOf(e.to), 6 / k);
+		}
+		ctx.restore();
+	}
+
+	/** The branches, and the one node they all start from. */
+	private drawRadial(map: MapLayout, radial: MapRadial, data: CanvasData, present: (b: MapBlock) => number, width: number): void {
+		const ctx = this.ctx;
+		const { k } = this.transform;
+		const { center } = radial;
+		const weights = mapLevelWeights(this.kFit, k);
+		const hover = this.hoverArea ? map.blockById.get(this.hoverArea) : undefined;
+		if (width > 0) for (const branch of radial.branches) {
+			const area = map.blockById.get(branch.area)!;
+			const trunk = area.node === branch.to && area.level < 3;
+			const lit = hover && (hover.id === area.id || hover.members.includes(area.members[0]!));
+			ctx.globalAlpha = present(area) * (trunk ? 0.75 : 0.42 - 0.12 * weights.detail) * (hover && !lit ? 0.35 : 1);
+			ctx.strokeStyle = this.mapColors.get(area.domain) ?? data.colors.node;
+			ctx.lineWidth = ((trunk ? (area.level === 1 ? 3 : 1.8) : 1) * width) / k;
+			ctx.beginPath();
+			ctx.moveTo(branch.from.x, branch.from.y);
+			ctx.lineTo(branch.to.x, branch.to.y);
+			ctx.stroke();
+		}
+		ctx.globalAlpha = 1;
+		ctx.fillStyle = data.colors.hoverText;
+		ctx.beginPath();
+		ctx.arc(center.x, center.y, 13 / k, 0, Math.PI * 2);
+		ctx.fill();
+	}
+
 	/** THE draw function: every layer, one frame, one camera. All drawing
 	 *  happens in WORLD coordinates under the camera transform; nothing is
 	 *  recomputed per frame except layer styling. */
@@ -1894,6 +2332,10 @@ export class GraphCanvasRenderer {
 
 		this.frameCount++;
 		const { x: tx, y: ty, k } = this.transform;
+		if (this.map) {
+			this.drawMap(this.map, data, settings, dpr);
+			return;
+		}
 		const ratio = zoomRatioOf(this.kFit, k);
 		const semantic = this.isSemanticActive();
 		const sem = semantic ? semanticLevelWeights(ratio, settings.labelZoom) : null;

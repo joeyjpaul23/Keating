@@ -64,6 +64,18 @@ Labels take inline LaTeX with Greek, operators, scripts, fractions, roots and ve
 
 ### Interface
 
-Home is the knowledge graph. The sidebar lists classes by semester, a class opens its lectures, and opening a lecture closes the sidebar. The lecture names its class in the top bar as the way back. Chrome and titles use Helvetica Neue, teaching prose uses Source Sans 3, and code uses JetBrains Mono. Lecture text keeps a 46rem column unless Appearance sets a width; questions may still widen. The board sits beside the lecture above 1000px and covers it below that. One board panel serves the composer, question and problem docks. Attachments are always drawn on white, whatever the theme. No glows: the current plan step has a second outline. Graph groups each get a distinct matte color across their nodes, chains and outline, with a gap between neighbors; links between groups stay neutral.
+Home is the knowledge graph. The sidebar lists classes by semester, a class opens its lectures, and opening a lecture closes the sidebar. The lecture names its class in the top bar as the way back. Chrome and titles use Helvetica Neue, teaching prose uses Source Sans 3, and code uses JetBrains Mono. Lecture text keeps a 46rem column unless Appearance sets a width; questions may still widen. The board sits beside the lecture above 1000px and covers it below that. One board panel serves the composer, question and problem docks. Attachments are always drawn on white, whatever the theme. No glows: the current plan step has a second outline. Graph domains each get a distinct matte color for their nodes and names; links between domains stay neutral.
+
+### Graph layout
+
+The owner has trypophobia: the earlier graph, thousands of packed dots inside blurred blobs, was hard to look at. The rule since 2026-12-26 is to keep the node structure and avoid clustered dots, rings, holes and blotchy group outlines, at every zoom and with a full graph.
+
+`components/graph-map.ts` places nodes by subject. Each domain and discipline is a plain area on a neutral ground, grouped by position, headings, space and one color per domain. Areas that share reasoning are packed close together. One level leads at a time: discipline nodes from afar, then topic nodes, then every proposition with its name and its arrows, so few nodes are on screen at once. Pointing at a node or area brings its links forward. Clicking an area moves in. The layout is computed in the browser from the taxonomy and never writes the saved positions, so it reflows when a category grows.
+
+Graph display settings › Layout › Radial spreads everything out from one starting node (`components/graph-radial.ts`). Domains, then disciplines, then topics branch outward on straight spokes in every direction, each with a slice sized by what it holds. It has no outline: an eye-shaped one was tried and dropped, because what matters to the owner is the radiating and generous spacing. Shared reasoning between disciplines and topics shows on hover, so the branches stay readable.
+
+Layout › Physics is the live physics view with its region and physics controls, colored by subject.
+
+Layout › Original is the LearnHarness view as it was at the fork. `components/graph-canvas-original.ts` is that renderer copied unchanged, so leave it alone. It groups by session or file, and `components/graph-original.ts` settles its positions the original way and keeps them in the browser, apart from the shared ledger.
 
 Keep the LearnHarness history, NOTICE and AGPL-3.0-only license. Never commit account credentials or study data.
