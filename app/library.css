@@ -734,3 +734,23 @@
 		display: none;
 	}
 }
+
+/* Mac app: the brand shares one row and one centre line with the window
+   buttons, which macOS draws 12px tall, centred 29.25px down, ending 68px in.
+   The mark is sized against them. Native buttons ignore page zoom, so their
+   distances divide by it; the mark and name scale with the page. */
+.lh-electron[data-lh-platform="darwin"] .k-side .k-brand {
+	flex: none;
+	height: calc(58.5px / var(--lh-zoom));
+	margin: -18px 0 8px;
+	padding: 0 0 0 max(0px, calc(82px / var(--lh-zoom) - 14px));
+}
+.lh-electron[data-lh-platform="darwin"] .k-side .k-brand a {
+	gap: 6px;
+	font-size: 18px;
+	letter-spacing: -0.6px;
+}
+.lh-electron[data-lh-platform="darwin"] .k-side .k-brand a svg {
+	width: 26px;
+	height: 26px;
+}
