@@ -45,7 +45,7 @@ import { AnsweredCard } from "@/components/answered-card";
 import { MalformedQuestion } from "@/components/malformed-question";
 import { describeSubagentSteer, SubagentSteerCard } from "@/components/artifacts/steer-card";
 import { ChatSessionComposer } from "@/components/composer";
-import { toolPayloadOwnsEnter, transcriptSummaryKeepsNativeEnter, useEnterSubmits } from "@/components/enter-submits";
+import { useEnterSubmits } from "@/components/enter-submits";
 import { blurAfterPointerClick } from "@/components/focus-hygiene";
 import { dockStateKey } from "@/components/dock-state-key";
 import { clearOpeningPrompt, readOpeningPromptEntry, stashOpeningPrompt, updateOpeningPromptAfterImageRemoval, OPENING_IMAGES_LOST, OPENING_PROMPT_FAILURE } from "@/components/opening-prompt";
@@ -55,9 +55,11 @@ import { useAppearance } from "@/components/settings/appearance";
 import { dockContainerMax, layoutFontKey, questionCardGeometry, rootRem, type QuestionLayout } from "@/components/question-layout";
 import { QueuedSteersBody, type QueuedSteerLine } from "@/components/queued-steers";
 import { DictationBar, finishDictation, joinDictation, useDictation, type Dictation } from "@/components/dictation";
+import { DictationNotice } from "@/components/dictation-notice";
+import { TopBarRecordingSign } from "@/components/recording-sign";
 import { useFieldCycle } from "@/components/field-cycle";
 import { useOptionalInteractionLayers } from "./interaction-layers";
-import { isInteractionScopeEligible } from "./plugin-input-focus";
+import { isInteractionScopeEligible, isShownOnPage } from "./plugin-input-focus";
 import { JobsContext, SavedDispatchReturnsContext, savedDispatchReturns } from "@/components/jobs-context";
 import { StatsBar } from "@/components/stats-bar";
 import { useServerEvent, useServerResync } from "@/components/server-events";
@@ -85,7 +87,7 @@ import {
 import { PlanBlock, PlanPopup, SessionPlanPopup, latestTree } from "@/components/plan-block";
 import { PlanMarginalia, planExists } from "@/components/plan-window";
 import { useSessionPlanOpening } from "./session-plan-opening";
-import { MermaidOverlay, SessionMermaidContext, type SessionImage } from "@/components/session-overlay";
+import { MermaidOverlay, SessionMermaidContext, type SessionImage, type TikzFocus } from "@/components/session-overlay";
 import { AbortTurnDialog, type AbortMode } from "@/components/abort-turn-dialog";
 import { EllipsisIcon, ArrowRightIcon, ListTreeIcon, MessageCircleQuestionIcon, WaypointsIcon } from "lucide-react";
 import type { PlanBlockData } from "@/src/core";
@@ -99,7 +101,7 @@ import { pluginQuestionNeedsReveal, pluginQuestionOccurrenceKey, type PluginSave
 import { questionRendererMatches } from "./plugin-question-slots";
 import type { PluginQuestionDraft } from "./session-core";
 import { SessionFind } from "@/components/session-find";
-import { jumpToSessionTarget, resolveOverviewTarget, SessionMessageNavigation } from "@/components/session-navigation";
+import { jumpToSessionTarget, resolveOverviewTarget, scrollSessionTarget, SessionMessageNavigation } from "@/components/session-navigation";
 import type { OverviewDestination } from "./session-overview-model";
 import { SessionStructureTab, useSessionStructureFilters, useSessionStructurePanel } from "./session-structure-panel";
 import { SelectionToolbar } from "@/components/selection-toolbar";
@@ -484,6 +486,11 @@ export function Chat({
 	};
 	const textTarget = (): Extract<PluginSubmissionTarget, { type: "text" }> | undefined => surfaceTarget ? { type: "text", sessionId: chatId, sessionKind: shape, sessionKindId: kind, surfaceTarget, channels: ["content"] } : undefined;
 	const scrollContextRef = useRef<StickToBottomContext | null>(null);
+	const returnToThinkingStart = useCallback((block: HTMLElement) => {
+		const context = scrollContextRef.current;
+		const scroller = context?.scrollRef.current;
+		if (scroller?.contains(block)) scrollSessionTarget(block, scroller, context);
+	}, []);
 	const sourceTextParts = useMemo(() => firstSourceTextParts(messages), [messages]);
 	const newestTurnFrom = newestLearnerTurnFrom(messages);
 	const sideEntries = useMemo(() => sideEntryPoints(nativeMessages, messages), [nativeMessages, messages]);
@@ -551,7 +558,7 @@ export function Chat({
 	// F2 opens the title rename (the chat header owns the editing state).
 	useEffect(() => {
 		const onRename = () => {
-			if (!isInteractionScopeEligible(sessionFindScopeRef.current, controller)) return;
+			if (!isShownOnPage(sessionFindScopeRef.current, controller)) return;
 			setTitleDraft(titleText);
 			setRenaming(true);
 		};
@@ -607,14 +614,14 @@ export function Chat({
 	const closeAbortAsk = useCallback(() => { pluginAbortTarget.current = null; selectedProblemAbortTarget.current = null; setAbortAsk(null); }, []);
 	useEffect(() => {
 		const onAbort = () => {
-			if (!isInteractionScopeEligible(sessionFindScopeRef.current, controller)) return;
+			if (!isShownOnPage(sessionFindScopeRef.current, controller)) return;
 			const kindAvailable = canStartModelWork();
 			const pluginQuestion = kindAvailable ? capturePluginQuestionDismissal(pluginDismissal.current.canonicalMessages) : null;
 			const side = sideThreadStateRef.current;
 			const sideRoot = (side?.mode === "panel" ? rightPanelRef.current : sessionFindScopeRef.current)?.querySelector<HTMLElement>('[data-testid="side-thread"]') ?? null;
 			const target = escAbortTarget({
 				abortAsk: abortAskRef.current !== null,
-				sideThread: !!side && isInteractionScopeEligible(sideRoot, controller) &&
+				sideThread: !!side && isShownOnPage(sideRoot, controller) &&
 					(side.mode !== "popover" || !side.restored || !!sideRoot?.contains(document.activeElement)),
 				mermaidFocus: mermaidFocusRef.current !== null || figureFocusRef.current !== null,
 				planOpen: planOpenRef.current && !planDocked.current,
@@ -816,7 +823,7 @@ export function Chat({
 		const unsubscribes = DISCLOSURE_KINDS.map((kind) => {
 			const event = kbdEventForChat(DISCLOSURES[kind].action);
 			const onToggle = (request: Event) => {
-				if (!isInteractionScopeEligible(sessionFindScopeRef.current, controller)) return;
+				if (!isShownOnPage(sessionFindScopeRef.current, controller)) return;
 				request.preventDefault();
 				toggleAllDisclosures(kind, expandByDefault[kind]);
 			};
@@ -1215,6 +1222,7 @@ export function Chat({
 		phase: recording.destinationId === "main" ? recording.phase : "idle",
 		active: recording.destinationId === "main" && recording.active,
 		error: recording.destinationId === "main" ? recording.error : null,
+		setupRequest: recording.destinationId === "main" ? recording.setupRequest : null,
 		blocked: recording.destinationId !== "main" && recording.active,
 	};
 	/* When a dictation run ends, the bare composer takes focus (owner
@@ -1327,9 +1335,10 @@ export function Chat({
 		const destinationId = `side:${id}`;
 		const owns = recording.destinationId === destinationId;
 		return { phase: owns ? recording.phase : "idle" as const, active: owns && recording.active,
-			blocked: !owns && recording.active, error: owns ? recording.error : null, levelRef: recording.levelRef,
+			blocked: !owns && recording.active, error: owns ? recording.error : null,
+			setupRequest: owns ? recording.setupRequest : null, clearError: recording.clearError, levelRef: recording.levelRef,
 			toggle: () => recording.toggleFor({ id: destinationId, append: (text) => sideThread.saveDraft(id, joinDictation(sideThread.draftFor(id), text), true) }),
-			finish: () => recording.finishFor(destinationId) };
+			finish: () => recording.finishFor(destinationId), controlRef: owns ? recording.controlRef : undefined };
 	};
 	const dockActionPrefix = useId();
 	const renderSideAction = (sourceMessageId: string, id?: string) => {
@@ -1347,7 +1356,7 @@ export function Chat({
 	const closeSideThreadRef = useRef(closeSideThread);
 	closeSideThreadRef.current = closeSideThread;
 	const toggleQuestionThread = useCallback(() => {
-		if (!isInteractionScopeEligible(sessionFindScopeRef.current, controller)) return;
+		if (!isShownOnPage(sessionFindScopeRef.current, controller)) return;
 		if (revealDockedSideThread()) return;
 		if (sideThreadStateRef.current) closeSideThreadRef.current();
 		else openSideThread({ anchor: { kind: "composer" }, questionCallId: pendingRef.current?.toolCallId });
@@ -1359,8 +1368,8 @@ export function Chat({
 	// Advancing the lesson does not close or disable an old conversation.
 	const sideActions = useMemo(() => createSideQuestionActions({ open: openSideThread }), [openSideThread]);
 	const selectionActions = useMemo(() => selectionActionsFor([citeAction, ...sideActions], pluginSnapshot.plugins, pluginManager, {
-		sessionId: chatId, sessionKindId: kind, surfaceTarget,
-	}), [citeAction, sideActions, pluginSnapshot.plugins, pluginManager, chatId, kind, surfaceTarget]);
+		sessionId: chatId, sessionKindId: kind, shape, surfaceTarget,
+	}), [citeAction, sideActions, pluginSnapshot.plugins, pluginManager, chatId, kind, shape, surfaceTarget]);
 	const router = useRouter();
 	const transcriptElementRef = useRef<HTMLElement | null>(null);
 	transcriptElementRef.current = transcriptElement;
@@ -1382,10 +1391,10 @@ export function Chat({
 			dictationWasActiveRef.current = true;
 		} else if (dictationWasActiveRef.current) {
 			dictationWasActiveRef.current = false;
-			// Do not steal focus from a helper or a newer interaction owner.
-			if (!document.activeElement?.closest('[data-testid="side-thread"]') && !rightPanelOrigin(document.activeElement) && isInteractionScopeEligible(composerInputRef.current, controller)) composerInputRef.current!.focus();
+			// Return after a normal stop, not an asynchronous failure or a move to a helper.
+			if (!dictation.error && !document.activeElement?.closest('[data-testid="side-thread"]') && !rightPanelOrigin(document.activeElement) && isInteractionScopeEligible(composerInputRef.current, controller)) composerInputRef.current!.focus();
 		}
-	}, [dictation.active, controller]);
+	}, [dictation.active, dictation.error, controller]);
 
 	// Jobs never gate the composer (contracts.ts "THE ASYNC PROTOCOL" §4): job
 	// tools resolve with an ack mid-turn, so the learner can interject while
@@ -1437,15 +1446,6 @@ export function Chat({
 		void send({ type: "next" });
 	}, [nextReady, send, submissionRunner, pendingTextInput, composerClipboard]);
 
-	/* ENTER FROM ANYWHERE (owner round 16 refinement, 2026-10-06 —
-	 * keyboard-first): the move-on must not require composer focus. The
-	 * window-level Enter (typing surfaces and buttons excluded — a
-	 * focused composer/button keeps its own lane, so no double fire)
-	 * fires the signal from body focus, a scroll, anywhere. sendNext
-	 * self-guards on nextReady, so the listener is inert outside the
-	 * pause — the dock-mounted listeners are gone by then (docks unmount
-	 * when nothing is active; the two never overlap). */
-	useEnterSubmits(sendNext, sessionFindScopeRef);
 
 	const syncFromServer = useCallback(async () => {
 		const record = await readRecord().catch(() => undefined);
@@ -1573,7 +1573,7 @@ export function Chat({
 	// Figure focus (2026-10-07): the figure card's fullscreen button — same
 	// overlay shell as mermaid, but carrying the raw svg + the card's invert
 	// state so the fullscreen view stays faithful to the toggled card.
-	const [figureFocus, setFigureFocus] = useState<{ svg: string; inverted: boolean } | { image: SessionImage } | null>(null);
+	const [figureFocus, setFigureFocus] = useState<{ svg: string; inverted: boolean } | { image: SessionImage } | { tikz: TikzFocus } | null>(null);
 
 	// Overlay mirrors for the layered-Esc gate (owner 2026-10-04): the
 	// lh:kbd-abort-turn handler reads these at EVENT time — declared here
@@ -1957,7 +1957,7 @@ export function Chat({
 	});
 
 	const onSend = () => {
-		if (!isInteractionScopeEligible(sessionFindScopeRef.current, controller) || submissionRunner.occupied) return;
+		if (!isShownOnPage(sessionFindScopeRef.current, controller) || submissionRunner.occupied) return;
 		if (openingDraftRef.current !== null) {
 			deliverOpeningPrompt(textRef.current.trim(), { captureNative: true, imageDraft: composerImageDraft, captureImages: composerClipboard.capture });
 			return;
@@ -2006,7 +2006,7 @@ export function Chat({
 		const shortcut = kbdEventForChat("open-session-structure");
 		const onShortcut = (event: Event) => {
 			const opener = structureButtonRef.current;
-			if (opener && !opener.disabled && isInteractionScopeEligible(opener, controller) && openStructure(opener, true)) event.preventDefault();
+			if (opener && !opener.disabled && isShownOnPage(opener, controller) && openStructure(opener, true)) event.preventDefault();
 		};
 		window.addEventListener(shortcut, onShortcut);
 		return () => window.removeEventListener(shortcut, onShortcut);
@@ -2132,7 +2132,7 @@ export function Chat({
 				key: `thought:${first.stepKey ?? first.key}`, kind: "work", provisional: !segments.length, rail: true,
 				descriptor: segments[0] && describeEntry(segments[0].part, "thinking", "reasoning", working, "tutor"),
 				node: <Reasoning isStreaming={working}>
-					<ReasoningTrigger />
+					<ReasoningTrigger onPinnedCollapse={returnToThinkingStart} />
 					<ReasoningContent>{segments}</ReasoningContent>
 				</Reasoning>,
 			});
@@ -2209,7 +2209,8 @@ export function Chat({
 				key, actionRail: m.role === "assistant", entries: renderAssistantEntries(m, teach, status === "streaming" && mi === messages.length - 1, key),
 				wrap: (nodes, visible) => <Message from="assistant" className="lh-transcript-flow lh-transcript-assistant" data-transcript-row={visible ? "" : undefined}
 					data-older-transcript-row={visible ? older : undefined} data-transcript-anchor={visible ? undefined : ""}>
-					<MessageContent className={`lh-transcript-flow w-full${visible ? "" : " overflow-visible"}`} data-transcript-anchor={visible ? undefined : ""}>{nodes}</MessageContent>
+					{/* Clip, not hidden: a hidden row is a scroll container and would pin an open Thinking toggle in place. */}
+					<MessageContent className={`lh-transcript-flow w-full ${visible ? "overflow-clip" : "overflow-visible"}`} data-transcript-anchor={visible ? undefined : ""}>{nodes}</MessageContent>
 				</Message>,
 			};
 		}
@@ -2303,6 +2304,7 @@ export function Chat({
 				openMermaid: setMermaidFocus,
 				openFigure: (svg, inverted) => setFigureFocus({ svg, inverted }),
 				openImage: image => setFigureFocus({ image }),
+				openTikz: tikz => setFigureFocus({ tikz }),
 			}}
 		>
 		<JobsContext.Provider value={jobs}>
@@ -2316,7 +2318,7 @@ export function Chat({
 		    the transcript reserves its height. data-session-surface scopes the
 		    session's reading rules (keep inline code/math whole when they fit, globals.css). */}
 		<div ref={pageFrameRef} data-page-frame="" data-session-surface="" className="flex h-dvh min-w-0">
-			<div className="flex min-w-0 flex-1 flex-col">
+			<div data-lh-panel="main" className="relative flex min-w-0 flex-1 flex-col">
 				{/* The top bar is its own block (owner, top-fade round 4): in flow
 				    above the scroller on the plain page background — no gradient. Its
 				    bottom outline (border-b border-border) matches the one that
@@ -2432,6 +2434,7 @@ export function Chat({
 							</button>
 						</Hint>
 					)}
+					<TopBarRecordingSign />
 					{/* The extraction ring (owner-locked redesign, 2026-09-24): fills
 					    with uncovered vs the chunk threshold, pulses while a run is in
 					    flight, vanishes when the graph is off. Click → the exact
@@ -2451,7 +2454,8 @@ export function Chat({
 				<Conversation className="h-full min-w-0 flex-1" initial="instant" contextRef={scrollContextRef}>
 					<SessionMessageNavigation />
 					<TranscriptElementReporter onElement={setTranscriptElement} />
-					<ConversationContent scrollClassName="relative" className="min-h-full gap-0 p-0" style={dockExitFloor ? { minHeight: `max(100%, ${dockExitFloor}px)` } : undefined}>
+					{/* Keep the sticky Thinking heading above copy buttons but behind the dock. */}
+					<ConversationContent scrollClassName="relative isolate" className="min-h-full gap-0 p-0" style={dockExitFloor ? { minHeight: `max(100%, ${dockExitFloor}px)` } : undefined}>
 						<div ref={transcriptColumnRef} data-session-find-root="" className={`${COLUMN} lh-transcript-flow flex ${dockExitFloor ? "flex-none" : "flex-1"} flex-col pt-4`}>
 							{renderTranscriptFlow([...transcriptRows.map(({ message, index }) => renderTranscriptMessage(message, index)), { key: "session-tail:", entries: transcriptTail }], transcriptPluginActions)}
 						</div>
@@ -2530,6 +2534,7 @@ export function Chat({
 					pricing={pricing}
 					onReserve={reportDockReserve}
 					dictationSlot={<DictationBar dictation={dictation} disabled={pluginOwnsDock && (pluginDismissOnly || !pluginMicAvailable)} />}
+					dictationNotice={<DictationNotice {...dictation} />}
 					dictationCancel={dictation.cancel}
 					queuedSteers={visibleQueuedSteers(steerQueue, nativeMessages)}
 					setupCta={
@@ -2629,8 +2634,9 @@ export function Chat({
 				)}
 				{figureFocus !== null && (
 					<MermaidOverlay
+						key={"tikz" in figureFocus ? `tikz-${figureFocus.tikz.instance}` : undefined}
 						{...figureFocus}
-						onClose={() => setFigureFocus(null)}
+						onClose={() => setFigureFocus(current => current === figureFocus ? null : current)}
 					/>
 				)}
 				{planOpen && (surfaceTarget
@@ -2692,6 +2698,7 @@ export function Chat({
 		    closable by design — the gate is the server, not this modal). */}
 		<SetupDialog
 			open={setupOpen}
+			returnFocusFallback={composerInputRef.current ?? undefined}
 			onClose={() => setSetupOpen(false)}
 			onDone={() => {
 				setSetupOpen(false);
@@ -2863,6 +2870,7 @@ export function DockOverlay({
 	plan,
 	onOpenPlan,
 	dictationSlot,
+	dictationNotice,
 	dictationCancel,
 	setupCta,
 	queuedSteers,
@@ -2939,6 +2947,7 @@ export function DockOverlay({
 	/** The dictation strip (STT wave): rendered in the stats bar's middle
 	 *  slot — the mic button + live meter (components/dictation.tsx). */
 	dictationSlot?: React.ReactNode;
+	dictationNotice?: React.ReactNode;
 	/** Esc in a pending question's field stops dictation (the strip is the
 	 *  stats bar's; the stop belongs to the page-owned hook, threaded down). */
 	dictationCancel?: () => void;
@@ -3303,33 +3312,12 @@ export function DockOverlay({
 	// invitation or collapsed by scroll — Enter is never dead. Any live
 	// dictation FINISHES FIRST (the flush lands in the reading-thinking
 	// field, its live claim — the nothing-gets-lost law), then the check
-	// opens. Typing surfaces, focused buttons, and keyboard-focused
-	// transcript summaries and payloads keep their own Enter. The reading-thinking field
-	// opens from inside; a mouse click on a transcript summary does not
-	// take Enter away from the waiting check.
-	useEffect(() => {
-		if ((!pending && !pluginQuestion && !unreadablePlugin) || expanded) return;
-		const onKeyDown = (e: KeyboardEvent) => {
-			if (e.key !== "Enter" || e.altKey || e.defaultPrevented || rightPanelOrigin(e.target) || pluginQuestionKeySuppressed(e) || composingQuestionKey(e) || !isInteractionScopeEligible(blockRef.current, controller)) return;
-			if (e.shiftKey && !e.metaKey && !e.ctrlKey) return;
-			const t = e.target as HTMLElement | null;
-			if (
-				t &&
-				((t.tagName === "INPUT" && (t as HTMLInputElement).type !== "range") ||
-				t.tagName === "TEXTAREA" ||
-				t.isContentEditable ||
-				t.closest("button") ||
-				transcriptSummaryKeepsNativeEnter(t) || toolPayloadOwnsEnter(t))
-			)
-				return;
-			e.preventDefault();
-			void finishDictation().then(() => {
-				expandAndRevealRef.current();
-			}, () => {});
-		};
-		document.addEventListener("keydown", onKeyDown);
-		return () => document.removeEventListener("keydown", onKeyDown);
-	}, [pending, pluginQuestion, unreadablePlugin, expanded, controller]);
+	// opens. The reading-thinking field opens from inside.
+	useEnterSubmits(() => {
+		void finishDictation().then(() => {
+			expandAndRevealRef.current();
+		}, () => {});
+	}, blockRef, { rank: "open", modified: true, enabled: (!!pending || !!pluginQuestion || unreadablePlugin) && !expanded });
 
 	useEffect(() => {
 		const el = scrollRef.current;
@@ -3413,9 +3401,10 @@ export function DockOverlay({
 		<div className="lh-chat-dock-overlay pointer-events-none absolute bottom-0" style={{ "--lh-dock-scrollbar-inset": `${sbInset}px` } as CSSProperties}>
 			<div className="h-24 bg-gradient-to-t from-background via-background/85 to-transparent" />
 			<div ref={blockRef} className="relative bg-background pb-5">
-				<div ref={dockRef} data-dock-width={adaptedW ?? undefined} className={DOCK} style={adaptedW ? { maxWidth: adaptedW } : undefined}>
+				<div data-dictation-scope="" ref={dockRef} data-dock-width={adaptedW ?? undefined} className={DOCK} style={adaptedW ? { maxWidth: adaptedW } : undefined}>
 					<div ref={viewportRef} data-dock-viewport="" className="pointer-events-auto">
 					<div ref={bodyRef}>
+					{dictationNotice}
 					{setupCta}
 					{reconciliation === "failed" && <div role="alert" className="mb-2 rounded-2xl border bg-card px-4 py-3 text-sm">Could not sync the saved session. <Button type="button" variant="ghost" onClick={onRetrySync}>Retry syncing</Button></div>}
 					{/* The queued-steer indicator (owner spec 2026-10-03): quiet

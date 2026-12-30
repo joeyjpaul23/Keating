@@ -97,9 +97,9 @@ export function SessionsSidebar() {
 	return (
 		<>
 			{open && <button className="k-shade" aria-label="Dismiss sidebar" onClick={toggle} />}
-			<aside className="k-ui k-side sidebar-motion" inert={!open} data-open={open}>
+			<aside data-lh-panel="sidebar" className="k-ui k-side sidebar-motion" inert={!open} data-open={open}>
 				<div className="k-inner">
-					<div className="k-brand lh-drag">
+					<div data-lh-sidebar-top="" className="k-brand lh-drag">
 						<Link href="/" onClick={closeMobile}>
 							<LhMark className="size-11" />
 							Keating
@@ -250,7 +250,7 @@ export function LibraryHome({ children }: { children: React.ReactNode }) {
 	const coursePaths = useMemo(() => selected && new Set(selected.sessions.map((s) => s.path)), [selected]);
 	if (view !== "lectures") return children;
 	return (
-		<main className="k-ui k-home">
+		<main data-lh-panel="main" className="k-ui k-home">
 			<header className="lh-drag">
 				<SidebarToggle />
 				<div className="k-heading">

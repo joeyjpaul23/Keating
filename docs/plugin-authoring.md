@@ -497,7 +497,16 @@ const unregister = ctx.registerSelectionAction({
 });
 ```
 
-The toolbar is for persisted tutor text in native teaching and practice transcripts,
+A plugin's selection actions appear in native Teach and Practice and in that plugin's own
+teaching and practice session kinds. To also offer one in other plugins' teaching and
+practice session kinds, set `otherPluginSessions: true` on the action (optional, default
+`false`; anything but a boolean fails registration). Free sessions never show them.
+`selection.kind` is the session's shape, so a plugin's practice session gives `"practice"`.
+
+The field alone does not require a higher `minAppVersion`: 0.9.3 ignores it and has no
+plugin session kinds.
+
+The toolbar is for persisted tutor text in teaching and practice transcripts,
 not learner inputs, arbitrary page text, side replies, other views or in-progress
 streamed text. One source is one native message; selections spanning messages are
 ineligible. `PluginSelection` contains the exact projected selected text, source
@@ -651,8 +660,19 @@ Whatever is focused goes first. A key without Mod or Alt types its character in 
 field or select and does not invoke the action there, and Space activates a focused
 button instead. Leaf editors and controls get first refusal. Apps released before
 one-key support reject `registerAction` for a one-key `defaultBinding`, so set
-`minAppVersion` accordingly. Repeats, handled events and composition do not invoke
-plugin actions. Invocation uses the existing disabled/busy/error-handled action runner.
+`minAppVersion` accordingly. Handled events and composition do not invoke plugin
+actions, and neither do key repeats unless the shortcut asks for them. Invocation uses
+the existing disabled/busy/error-handled action runner.
+
+Set `repeat: true` to also run the action while the key is held, at the keyboard's
+repeat rate, for steps such as zooming. Leave it off for toggles. It works with whatever
+binding the learner gives the action, one key or a chord. A repeat that arrives while
+`run` is still going, or while the action is disabled, is skipped, not queued. Repeats
+stop for that press, and reach nothing else, once focus moves, the foreground or page
+changes, the action is unregistered or rebound, the window loses focus or a modifier is
+pressed or released. If `run` moves focus or replaces the focused element, that ends
+them too. Apps released before `repeat` accept it and run the action once per press, so
+raise `minAppVersion` only if the action is no use without repeats.
 
 App-wide means across pages, not through blocking UI. Dialogs, menus, native expanded
 viewers and another plugin's foreground surface block shortcuts. An action remains
@@ -668,13 +688,28 @@ plugin default. Overrides are saved with the app's own shortcuts under
 survive disable/re-enable or temporary absence. Reset all also removes these overrides.
 Only enabled/active registrations participate in dispatch/conflicts.
 
-Core effective bindings always take precedence. Scope-overlapping competing plugin
+A `views` action may use a key that an app action uses. It replaces the app action
+while focus is inside that view, or on nothing while the view covers the page, and
+Settings says which action it takes priority over. App- and session-scoped plugin
+actions never override an app binding. Scope-overlapping competing plugin
 defaults remain inactive with no load-order winner. Explicit plugin assignments beat
 plugin defaults; Settings refuses core collisions and collisions with other explicit
 plugin assignments without changing saved bindings. Conflicts use declared scope overlap,
 not transient disabled/busy/focus state. Nonoverlapping scopes may share a chord. If
 saved assignments conflict after scope changes or manual storage edits, affected
 bindings fail closed and Settings explains the conflict. Clickable actions still work.
+
+### Keys your view handles
+
+**Call `preventDefault()` on every key your view handles itself**, including Enter,
+Space and digits. A key you leave unhandled stays available to the host: Enter can
+submit the learner's open question or send their message, digits can pick an answer
+row, and a shortcut can run. This applies in the side panel and floating windows too.
+
+Enter presses a focused button, link or control with an interactive `role` only when
+the keyboard put focus on it. Clicking it does not make Enter press it again. If a key
+press inside your view moves focus between your own controls, the new control counts
+as keyboard-focused.
 
 ### Custom top-bar controls
 
@@ -1069,21 +1104,27 @@ Registration itself opens nothing. `open()` captures the current page synchronou
 `open(surfaceTarget)` requires the exact live target. Reopening on the same live page
 reuses the instance. Explicitly opening a pinned instance, including a restored pin,
 selects its tab and requests that the right panel show. The usual narrow-width
-suppression still applies. `presentation` defaults to `"floating"`; `"surface"` starts
-as a full-page cover with a Pin control only if `dockable: true` and a matching right panel
-is available. Its `background` is `"dimmed"` by default, or `"opaque"` as with
-`openSurface`; the option does not change floating or pinned presentation. A cover that
-was left pinned returns pinned and Unpin brings back the cover. An unpinned cover does
-not reopen. A floating window returns at the saved position and size, fitted to the
-current viewport. Restored layout does not take focus.
+suppression still applies. With no saved layout for this window on the page, an explicit
+open uses the learner's last Pin/Unpin choice for that registration, even in a different
+session. If it can't open docked, it opens in its declared `presentation` without
+changing the choice. `presentation` defaults to `"floating"`; `"surface"` is a full-page
+cover. The Pin control is offered only for `dockable: true` with a matching right panel.
+The cover's `background` is `"dimmed"` by default, or `"opaque"` as with `openSurface`;
+it does not change floating or pinned presentation. A cover that was left pinned returns
+pinned, and Unpin brings back the cover. An unpinned cover does not reopen on its own.
+A floating window returns at the saved position and size, fitted to the current viewport.
+Restored layout does not take focus.
 
 Use `close(target?)` to close and forget the exact opening without selecting or revealing
 its tab, including one that restored without an `open()` call. Like `open()`, it captures
 the current page when no target is supplied and throws for an expired explicit target.
 If there is no opening for that registration on the live page, it does nothing.
+A closed window stays closed on return to the page. Closing doesn't change the
+Pin/Unpin choice, which is kept in browser storage like Side Questions (on desktop,
+it lasts until the app quits).
 
-Only placement and layout survive navigation or app restart. Each return mounts
-fresh content and a fresh `context.signal`. To keep plugin data or drafts, use your own
+Only the page's window layout survives app restart. Each return mounts fresh
+content and a fresh `context.signal`. To keep plugin data or drafts, use your own
 plugin storage. Existing `ctx.ui.openSurface` and `ctx.ui.openFloatingWindow` calls do
 not gain persistence, even with `dockable: true`. `registerSidePanel` is still the
 simpler choice for content that should always be a side tab. Plugins supporting older
@@ -1480,11 +1521,18 @@ identify that batch's members. Both views are unfiltered: learner turns, assista
 text, thinking and tool calls, tool results, and host markers.
 
 For selected practice, the problem owner's record can also read
-`batch.context.practiceConclusions`. It lists only accepted conclusions whose result is
-in this batch. Each entry links the validated conclusion input to its saved problem and
-ordered attempt markers, using indexes into `batch.context.messages`. A referenced
-problem or attempt can already be covered; it is not delivered or credited again. A
-record from another plugin still receives the full raw context but not this typed relation.
+`batch.context.practiceProblems`. It lists every selected problem of the owner that the
+host accepted in the captured session, in saved order. Each entry has the saved problem,
+the accepted attempts and, once the problem is over, an `end` that is either `"concluded"`
+with the validated conclusion or `"dismissed"` with the dismissal's message. All indexes
+refer to `batch.context.messages`. Every batch in a run gets the same list, including
+problems from earlier batches and one that is still open; use `batchMessageIndexes` to see
+what is new. A listed message can already be covered; it is not delivered or credited
+again. The list is absent when there is none, and a record from another plugin receives
+the full raw context but not this list. Read selected
+poses, attempts, conclusions and dismissals from this list, not from raw markers. Any of
+the owner's that are not listed do not count in this capture. That includes one the host
+accepted when it was saved, if a later message has since made it ambiguous.
 
 After an authorized `extract` returns, the host atomically checkpoints only that
 batch's members. Context is not covered by being read. The record write and the host
@@ -1492,7 +1540,8 @@ checkpoint are separate; delivery is at-least-once, with the same `batchId` for 
 same members, so make writes idempotent by `batchId`. Editing a saved message reopens
 its coverage. A change to the captured transcript prefix revokes the run, even if
 restored. An ordinary suffix append or a metadata-only update does not revoke the run;
-a malformed append that makes the owner's captured practice evidence ambiguous does.
+a malformed append that changes which of the owner's problems, attempts, conclusions or
+dismissals the host accepts from the captured prefix does.
 The host runs extraction
 batches and purge hooks for one record kind one at a time across sessions; different
 record kinds can run independently. `batch.signal` aborts on revocation, including
@@ -1612,9 +1661,9 @@ not affected by the type change and keep running. Their own panel or window coul
 behave wrongly in a free session if it only expects teaching or practice. This is the one
 exception to API v1 only gaining capabilities, approved by the project owner.
 
-Selection actions are unaffected. The host offers plugin selection actions only in the
-native `teach` and `practice` session kinds, so they are missing from every plugin session
-kind, not just free ones. `PluginSelection.kind` is still `"teaching"` or `"practice"`.
+[Selection actions](#selection-actions) are unaffected. The host never offers plugin
+selection actions in a free session, not even the plugin's own, so `PluginSelection.kind`
+is still `"teaching"` or `"practice"`.
 
 **`minAppVersion`:** declaring `freeSessions` alone does not require raising it, because
 0.9.3 ignores the field and has no free sessions. A plugin that registers a free session

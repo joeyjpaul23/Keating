@@ -101,13 +101,26 @@ it("Draw declares the approved session shortcut and keyboard invocation toggles 
     assert.deepEqual(draw.shortcut, { scope: { sessions: ["teaching", "practice"] }, defaultBinding: "mod+shift+d" });
     assert.deepEqual(undo.shortcut, { scope: { sessions: ["teaching", "practice"] }, defaultBinding: "mod+z" });
     assert.deepEqual(toggle.shortcut, { scope: { sessions: ["teaching", "practice"] }, defaultBinding: "mod+shift+e" });
+    for (const [id, name] of [["pen", "Pen"], ["eraser", "Eraser"]]) {
+      const action = f.actions.get(id!)!;
+      assert.equal(action.name, name);
+      assert.deepEqual(action.shortcut, { scope: { views: ["drawing-pad"] } });
+    }
     const hand = f.actions.get("hand")!;
     assert.deepEqual(hand.shortcut, { scope: { sessions: ["teaching", "practice"] }, defaultBinding: "mod+shift+h" });
+    for (const [id, defaultBinding] of [["zoom-out", "-"], ["zoom-in", "="], ["zoom-reset", "0"]])
+      assert.deepEqual(f.actions.get(id!)!.shortcut, { scope: { views: ["drawing-pad"] }, defaultBinding, repeat: id !== "zoom-reset" },
+        "one-key shortcuts stay inside the pad; the step keys repeat while held");
     const context = { placement: "keyboard", surface: "session", sessionId: "a", kind: "teaching", surfaceTarget: {},
       view: { messages: [], input: { type: "unavailable" } } } as unknown as PluginActionContext;
     const disabled = undo.disabled as (context: PluginActionContext) => boolean;
     assert.equal((toggle.disabled as (context: PluginActionContext) => boolean)(context), true);
     await toggle.run(context);
+    for (const id of ["pen", "eraser"]) {
+      const action = f.actions.get(id)!;
+      assert.equal((action.disabled as (context: PluginActionContext) => boolean)(context), true);
+      await action.run(context);
+    }
     assert.equal((hand.disabled as (context: PluginActionContext) => boolean)(context), true); await hand.run(context);
     assert.equal(disabled(context), true); await undo.run(context); assert.equal(f.surface(), undefined);
     await draw.run(context); assert.equal(f.surface()?.title, "Drawing pad");
@@ -315,7 +328,7 @@ it("teaching: only the first stroke, and Undo back to empty, refresh the host; l
   try {
     f.reset(); f.draw(0); assert.equal(f.pairs(), 1, "first stroke on an empty sheet"); assert.equal(f.actions.get("draw")!.name, "Draw (unsent)");
     f.reset(); for (let i = 2; i <= 20; i++) f.draw(i * 10); assert.equal(f.pairs(), 0, "strokes 2-20");
-    for (let i = 0; i < 50; i++) f.sheets.setPan(f.state, { x: i, y: -i });
+    for (let i = 0; i < 50; i++) f.sheets.setCamera(f.state, { x: i, y: -i });
     for (const tool of ["eraser", "hand", "pen"] as const) f.sheets.setTool(f.state, tool);
     assert.equal(f.pairs(), 0, "pan x50 and tool switches");
     for (let i = 0; i < 19; i++) f.sheets.undo(f.state); assert.equal(f.pairs(), 0);
