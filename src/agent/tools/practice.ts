@@ -25,7 +25,8 @@ import { grepTool } from "./grep.ts";
 import { jobTools, type JobToolContext } from "./jobs.ts";
 import { proberGraphTools, type GraphToolContext } from "./graph.ts";
 import { createShowImageTool } from "./show-image.ts";
-import type { ChatStore } from "../../core/ports.ts";
+import { boardTools } from "./board.ts";
+import type { BoardStore, ChatStore } from "../../core/ports.ts";
 import { activeProblemOf, activeProblemOccurrenceOf } from "../../core/native-messages.ts";
 import type { SelectedPracticePoseAck } from "../../core/plugin-practice.ts";
 import type { LhMessage } from "../../core/native-messages.ts";
@@ -49,6 +50,8 @@ export interface PracticeToolContext {
 	 *  Each absent context (tests) = absent from the registry. */
 	graph?: GraphToolContext;
 	jobs?: JobToolContext;
+	/** The session board. Absent (tests) = no board tools. */
+	board?: BoardStore;
 }
 
 /** TURN-SCOPED GATE STATE (the BKT incident, 2026-10-05): the gates used
@@ -257,5 +260,6 @@ export function practiceTools(ctx: PracticeToolContext, gate: PracticeGate = cre
 		...(ctx.chatStore?.saveImageSnapshot
 			? { show_image: createShowImageTool({ chatId: ctx.chatId, chatStore: { saveImageSnapshot: ctx.chatStore.saveImageSnapshot.bind(ctx.chatStore) }, canAnnotate: false }) }
 			: {}),
+		...(ctx.board ? boardTools({ chatId: ctx.chatId, board: ctx.board, jobStore: ctx.jobs?.jobStore, mode: "practice" }) : {}),
 	});
 }

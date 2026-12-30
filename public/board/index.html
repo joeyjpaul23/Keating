@@ -1,0 +1,220 @@
+<!doctype html>
+<meta name="viewport" content="width=device-width, initial-scale=1" /><title>
+  Keating board
+</title>
+<style>
+  * {
+    box-sizing: border-box;
+  }
+  :root {
+    --bg: #faf9f5;
+    --fg: #181817;
+    --quiet: #6b6a64;
+    --line: #dedbd0;
+    --hover: #eeece4;
+  }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--fg);
+    font:
+      13px "Helvetica Neue",
+      Arial,
+      sans-serif;
+    height: 100dvh;
+    display: flex;
+    flex-direction: column;
+  }
+  header {
+    display: flex;
+    align-items: center;
+    gap: 2px 14px;
+    flex-wrap: wrap;
+    padding: 6px 10px;
+    border-bottom: 1px solid var(--line);
+  }
+  header > div {
+    display: flex;
+    align-items: center;
+    gap: 2px;
+  }
+  button,
+  select {
+    font: inherit;
+    height: 34px;
+    padding: 0 9px;
+    border: 0;
+    border-radius: 6px;
+    background: none;
+    color: var(--quiet);
+    cursor: pointer;
+  }
+  button:hover,
+  select:hover {
+    background: var(--hover);
+    color: var(--fg);
+  }
+  :focus-visible {
+    outline: 1px solid var(--quiet);
+    outline-offset: -1px;
+  }
+  option {
+    background: var(--bg);
+    color: var(--fg);
+  }
+  svg {
+    display: block;
+    width: 18px;
+    height: 18px;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.6;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+  [data-tool][aria-pressed="true"],
+  #more[data-on] {
+    background: var(--hover);
+    color: var(--fg);
+  }
+  .swatch {
+    width: 26px;
+    padding: 0;
+    display: grid;
+    place-items: center;
+  }
+  .swatch::before {
+    content: "";
+    width: 14px;
+    height: 14px;
+    border-radius: 50%;
+    background: var(--c);
+  }
+  .swatch[aria-pressed="true"]::before {
+    outline: 1.5px solid var(--fg);
+    outline-offset: 2px;
+  }
+  #ink {
+    width: 26px;
+    height: 34px;
+    padding: 9px 4px;
+    border: 0;
+    background: none;
+    cursor: pointer;
+  }
+  #size {
+    width: 74px;
+    accent-color: var(--quiet);
+  }
+  #attach {
+    margin-left: auto;
+    padding: 0 14px;
+    background: var(--fg);
+    color: var(--bg);
+    font-weight: 500;
+  }
+  #attach:hover {
+    opacity: 0.85;
+  }
+  #note:empty {
+    display: none;
+  }
+  #note {
+    width: 100%;
+    padding: 2px 9px 4px;
+    color: var(--quiet);
+    font-size: 12px;
+  }
+  canvas {
+    touch-action: none;
+    min-height: 0;
+    flex: 1;
+    width: 100%;
+    cursor: crosshair;
+  }
+  dialog {
+    background: var(--bg);
+    color: var(--fg);
+    border: 1px solid var(--line);
+    border-radius: 6px;
+  }
+  dialog img {
+    display: block;
+    margin-bottom: 10px;
+  }
+  [hidden] {
+    display: none !important;
+  }
+  @media (pointer: coarse) {
+    button,
+    select {
+      height: 42px;
+      min-width: 40px;
+    }
+    .swatch {
+      min-width: 34px;
+    }
+  }
+</style>
+<header>
+  <div role="group" aria-label="Tools">
+    <button data-tool="Pen" aria-label="Pen" title="Pen">
+      <svg viewBox="0 0 24 24"><path d="M4 20l1.2-4.8L16.6 3.8a2 2 0 0 1 2.8 0l.8.8a2 2 0 0 1 0 2.8L8.8 18.8 4 20z" /></svg>
+    </button>
+    <button data-tool="Highlight" aria-label="Highlight" title="Highlight">
+      <svg viewBox="0 0 24 24"><path d="M9 14l-3 3v3h5l1-1M9 14l5 5 7-9-5-5-7 9zM3 21h3" /></svg>
+    </button>
+    <button data-tool="Eraser" aria-label="Eraser" title="Eraser">
+      <svg viewBox="0 0 24 24"><path d="M8 20l-4.4-4.4a2 2 0 0 1 0-2.8l9-9a2 2 0 0 1 2.8 0l5 5a2 2 0 0 1 0 2.8L12 20H8zM8 8.5l7.5 7.5M12 20h9" /></svg>
+    </button>
+    <button data-tool="Lasso" aria-label="Select" title="Select: circle something, then drag it">
+      <svg viewBox="0 0 24 24"><ellipse cx="12" cy="10" rx="8.5" ry="6" stroke-dasharray="3 3" /><path d="M7 15.5c-1.500 1.500-1 4 1 5.500" /></svg>
+    </button>
+    <select id="more" aria-label="More tools">
+      <option value="">Shapes</option>
+      <option>Line</option>
+      <option>Arrow</option>
+      <option>Rectangle</option>
+      <option>Ellipse</option>
+      <option>Move</option>
+      <option>Pan</option>
+      <option>Region</option>
+    </select>
+  </div>
+  <div role="group" aria-label="Ink">
+    <button class="swatch" data-ink="#18294a" style="--c: var(--fg)" aria-label="Ink" title="Ink"></button>
+    <button class="swatch" data-ink="#c2453a" style="--c: #c2453a" aria-label="Red" title="Red"></button>
+    <button class="swatch" data-ink="#3f7cc0" style="--c: #3f7cc0" aria-label="Blue" title="Blue"></button>
+    <input type="color" value="#18294a" id="ink" aria-label="Custom color" title="Custom color" />
+    <input type="range" min="1" max="16" value="3" id="size" aria-label="Width" title="Width" />
+  </div>
+  <div role="group" aria-label="History">
+    <button id="undo" aria-label="Undo" title="Undo">
+      <svg viewBox="0 0 24 24"><path d="M8 5L4 9l4 4M4 9h10a6 6 0 0 1 0 12h-3" /></svg>
+    </button>
+    <button id="redo" aria-label="Redo" title="Redo">
+      <svg viewBox="0 0 24 24"><path d="M16 5l4 4-4 4M20 9H10a6 6 0 0 0 0 12h3" /></svg>
+    </button>
+    <button id="clear">Clear</button>
+    <button id="clear-tutor" hidden title="Remove the tutor's marks and keep yours">Clear tutor marks</button>
+  </div>
+  <div role="group" aria-label="Page">
+    <select id="paper" aria-label="Paper">
+      <option>Grid</option>
+      <option>Dots</option>
+      <option>Lines</option>
+      <option>Blank</option>
+    </select>
+    <button id="minus" aria-label="Zoom out" title="Zoom out">−</button>
+    <button id="fit" title="Fit page to width">Fit</button>
+    <button id="plus" aria-label="Zoom in" title="Zoom in">+</button>
+    <button id="insert" title="Insert an image or PDF page">Insert</button>
+    <input hidden type="file" accept="image/*,application/pdf" id="file" />
+    <button id="pair">iPad</button>
+  </div>
+  <button id="attach" title="Add your work to the answer">Attach</button>
+  <span id="note" role="status"></span>
+</header>
+<canvas></canvas>
+<dialog id="qr"><img alt="Pairing code" /><button>Close</button></dialog>
+<script type="module" src="board.js"></script>

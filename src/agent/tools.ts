@@ -24,8 +24,9 @@ import { lsTool } from "./tools/ls.ts";
 import { findTool } from "./tools/find.ts";
 import { grepTool } from "./tools/grep.ts";
 import { createShowImageTool } from "./tools/show-image.ts";
+import { boardTools } from "./tools/board.ts";
 import { healToolRecord } from "./tools/heal.ts";
-import type { ChatStore, GraphStore } from "../core/ports.ts";
+import type { BoardStore, ChatStore, GraphStore } from "../core/ports.ts";
 
 export interface FreeToolContext extends JobToolContext {
 	chatStore: Pick<ChatStore, "saveImageSnapshot">;
@@ -416,6 +417,8 @@ export interface TeacherToolContext extends PlanToolContext {
 	spawn: (job: JobRecord, input: ResearchInput | DemoInput | VisualInput | PdfInput) => void;
 	/** Retained search-status seam; research dispatch is available keylessly. */
 	searchAvailable?: () => boolean;
+	/** The session board. Absent (tests) = no board tools. */
+	board?: BoardStore;
 }
 
 /**
@@ -476,6 +479,7 @@ export function createTeacherTools(
 			// The learner-image display twin of read (issue #363), shared
 			// with practice and always on — it shows the learner their own file.
 			show_image: createShowImageTool(ctx),
+			...(ctx.board ? boardTools({ chatId: ctx.chatId, board: ctx.board, jobStore: ctx.jobStore, mode: "teach" }) : {}),
 			...planTools(ctx),
 			...jobTools({ chatId: ctx.chatId, jobStore: ctx.jobStore, spawn: ctx.spawn, searchAvailable: ctx.searchAvailable }),
 		},

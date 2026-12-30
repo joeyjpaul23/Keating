@@ -199,7 +199,7 @@ it("the graph folder filter and its open panel become ineligible under a page su
 			const globals = { Path2D: class {}, SVGElement: dom.window.SVGElement };
 			const saved = new Map(Object.keys(globals).map(key => [key, Object.getOwnPropertyDescriptor(globalThis, key)]));
 			Object.assign(globalThis, globals);
-			t.mock.method(dom.window.HTMLCanvasElement.prototype, "getContext", () => ({ setTransform() {} }));
+			t.mock.method(dom.window.HTMLCanvasElement.prototype, "getContext", () => ({ setTransform() {}, measureText: (text: string) => ({ width: text.length * 5 }) }));
 			t.mock.method(GraphCanvasRenderer.prototype as unknown as { draw(): void }, "draw", () => {});
 			return () => {
 				for (const [key, descriptor] of saved) {

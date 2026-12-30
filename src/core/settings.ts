@@ -627,9 +627,9 @@ export const FACTORY_SETTINGS: FactorySettings = {
 		fontFamily: null, // Source Sans 3
 		proseFontSize: 16,
 		codeLigatures: false,
-		sessionNameSerif: true,
+		sessionNameSerif: false,
 		compactSessionList: false,
-		transcriptMaxWidth: null, // Full
+		transcriptMaxWidth: null, // Auto: a 46rem reading column; docks may still widen
 		adaptiveQuestions: true,
 		mdRendering: { headingWeight: 900, boldColor: null, italicColor: null },
 		expandByDefault: Object.fromEntries(

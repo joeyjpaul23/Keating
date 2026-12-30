@@ -17,6 +17,7 @@ import {
 	isImpNodeId,
 	boxBlurRound,
 	fitTransform,
+	frameTransform,
 	labelAlpha,
 	pickNearest,
 	wrapRegionLabel,
@@ -96,6 +97,21 @@ describe("d3 camera composition (the persisted-camera restore path)", () => {
 		// same screen position for the same world point.
 		const p = t.apply([7, 9]);
 		assert.deepEqual(p, [7 * 3.5 + 120, 9 * 3.5 - 40]);
+	});
+});
+
+describe("frameTransform", () => {
+	it("keeps the graph clear of the top controls and the composer", () => {
+		const box = { minX: -500, maxX: 500, minY: -500, maxY: 500 };
+		const t = frameTransform(box, 1200, 900);
+		assert.ok(t.y + box.minY * t.k >= 150);
+		assert.ok(t.y + box.maxY * t.k <= 900 - 190);
+	});
+
+	it("does not blow up a one-node graph", () => {
+		const t = frameTransform({ minX: 5, maxX: 5, minY: 5, maxY: 5 }, 1200, 900);
+		assert.equal(t.k, 1.5);
+		assert.equal(t.y + 5 * t.k, t.cy);
 	});
 });
 

@@ -34,7 +34,7 @@ import { NATIVE_PLAN_IDENTITY } from "./session-plan-opening";
  *
  * - kind "full": the whole DAG, BORDERLESS — no wrapping chrome, the SVG
  *   scales to the full column width (viewBox = layout extent + GRAPH_PAD,
- *   so strokes/glow never clip), natural height, labels capped at the
+ *   so strokes and the current outline never clip), natural height, labels capped at the
  *   chat's reading size (textCap: fills the column, never oversizes text).
  * - Clicking opens the full plan in a session-scoped focus overlay
  *   (absolute inside the session area, below the drag bar — chrome-melt
@@ -250,17 +250,12 @@ export function usePlanLayout(plan: { nodes: readonly LayoutNode[]; edges: Reado
 }
 
 /** SVG-unit padding around the layout extent: strokes are centered on the
- *  geometry (half bleeds outside the extent) and the glow halo reaches −4 —
+ *  geometry (half bleeds outside the extent) and the current node's outline reaches −4 —
  *  without this pad the outermost node borders clip at the svg edge. */
 export const GRAPH_PAD = 8;
-/** The current node's yellow glow: a fill blurred so it bleeds over the
- *  node's edges (owner). A Gaussian's visible spread is ≈3σ, so the glow
- *  reaches GLOW_MARGIN + 3·GLOW_BLUR past the node — any surface that
- *  shows the glow must pad its viewBox by GLOW_REACH or the blur clips
- *  at the frame edge (owner: extend the container padding to fit it). */
-export const GLOW_MARGIN = 8;
-export const GLOW_BLUR = 5;
-export const GLOW_REACH = GLOW_MARGIN + 3 * GLOW_BLUR;
+/** The current node's second outline sits this far outside its box; every
+ *  frame that shows it pads the viewBox to match. */
+export const CURRENT_GAP = 4;
 
 // ─── The owner's arrowhead (plan-graph round 5) ──────────────────────────────
 
@@ -275,7 +270,7 @@ export const ARROW_HEAD = "M48,55.2C49.4,54.6 50.2,53.4 50.2,52C50.2,50.6 49.4,4
 // The simple look (owner, plan-graph round 4): rectangular boxes,
 // outlines/arrows/text in the strong line ink (white in dark, the
 // foreground in light); no fill on visited, today's gray look on upcoming,
-// and the current node carries a faint yellow glow (a blurred yellow fill
+// and the current node carries a second outline (just outside its box
 // bleeding over the edges). The IN-CHAT block is monochrome instead — no
 // status language; the popup/window show the progression.
 const BOX: Record<PlanNodeStatus, string> = {
@@ -313,7 +308,7 @@ export function PlanDiagram({
 	nodes,
 	edges,
 	statusOf,
-	glowId,
+	currentId,
 	markerId,
 	viewBoxOverride,
 	pad: padUnits,
@@ -329,12 +324,12 @@ export function PlanDiagram({
 	nodes: readonly LayoutNode[];
 	edges: ReadonlyArray<{ from: string; to: string }>;
 	statusOf: (id: string) => PlanNodeStatus;
-	glowId?: string | null;
+	currentId?: string | null;
 	markerId: string;
 	/** A windowed viewBox (the plan window) instead of the full extent. */
 	viewBoxOverride?: string;
 	/** Pads the viewBox by this many svg units so centered strokes and the
-	 *  glow halo never clip at the extent edges (full-extent renders only). */
+	 *  current outline never clip at the extent edges (full-extent renders only). */
 	pad?: number;
 	/** The largest on-screen label size (px): the diagram fills its column
 	 *  but never scales labels past this. Callers pass the chat's reading
@@ -345,7 +340,7 @@ export function PlanDiagram({
 	 *  shrink-to-fit wrapper resolved to the popup width and broke fit. */
 	naturalSize?: boolean;
 	/** The in-chat block's mode: every node in the strong line ink (stroke
-	 *  and text, no glow) — statuses never show in the transcript (owner). */
+	 *  and text, no current outline) — statuses never show in the transcript (owner). */
 	monochrome?: boolean;
 	/** Meet-fits the diagram inside a fixed box (h-full w-full — the svg's
 	 *  default preserveAspectRatio centers + contains the viewBox): the
@@ -414,12 +409,6 @@ export function PlanDiagram({
 				>
 					<path d={ARROW_HEAD} className="fill-border" />
 				</marker>
-				{/* The current node's highlight: a faint yellow fill BLURRED so it
-				    bleeds out over the node's edges (owner). Generous filter region
-				    so the blur never clips at its own bounds. */}
-				<filter id={`${markerId}-glow`} x="-60%" y="-60%" width="220%" height="220%">
-					<feGaussianBlur stdDeviation={GLOW_BLUR} />
-				</filter>
 			</defs>
 			{edges.map((e) => {
 				// Dagre's route for this edge: border-intersected waypoints —
@@ -455,7 +444,7 @@ export function PlanDiagram({
 			})}
 			{nodes.map((n) => {
 				const status = statusOf(n.id);
-				const glow = n.id === glowId && !monochrome;
+				const current = n.id === currentId && !monochrome;
 				const lines = layout.lines.get(n.id) ?? [n.title];
 				// The box hugs its measured, wrapped lines; text centers in it
 				// both ways — each line's middle sits on its own row's middle
@@ -479,19 +468,17 @@ export function PlanDiagram({
 							className={cn(monochrome ? MONO_BOX : BOX[status], link && "transition-colors group-hover/plan-node:fill-accent group-focus-visible/plan-node:stroke-ring group-focus-visible/plan-node:stroke-2")}
 							strokeWidth={STROKE_W}
 						/>
-						{glow && (
-							// The current node's highlight: faint yellow, blurred so it
-							// bleeds over the edges — static, no pulse (owner, round 6).
-							// Paints ABOVE the box fill (owner, round 10): the round-9
-							// background fill no longer dims the glow inside the box,
-							// while edges behind the box still dim under that fill.
+						{current && (
+							// The current node's highlight: a second outline just outside
+							// the box (owner: no neon). Static, no pulse.
 							<rect
-								x={-GLOW_MARGIN}
-								y={-GLOW_MARGIN}
-								width={w + 2 * GLOW_MARGIN}
-								height={h + 2 * GLOW_MARGIN}
-								className="fill-yellow-400/25"
-								filter={`url(#${markerId}-glow)`}
+								data-current=""
+								x={-CURRENT_GAP}
+								y={-CURRENT_GAP}
+								width={w + 2 * CURRENT_GAP}
+								height={h + 2 * CURRENT_GAP}
+								className="fill-foreground/10 stroke-line-strong"
+								strokeWidth={STROKE_W}
 							/>
 						)}
 						{lines.map((line, i) => (
@@ -539,7 +526,7 @@ export function PlanBlock({ data, onOpen }: { data: PlanBlockData; onOpen: () =>
 			onClick={onOpen}
 			className="block w-full text-left"
 		>
-			{/* pad keeps centered strokes + the glow halo inside the frame; the
+			{/* pad keeps centered strokes + the current outline inside the frame; the
 		    cap keeps node text at or below chat prose size while still filling
 		    the column when it can (owner, plan-graph refinement round 1). */}
 		<PlanDiagram
@@ -580,9 +567,9 @@ export function latestTree(messages: readonly PopupMessage[]): PlanTree | null {
 	return null;
 }
 
-/** The popup shows the glow, so its frame pads by the glow's reach —
- *  the in-chat block (monochrome, no glow) stays tight at GRAPH_PAD. */
-const POPUP_PAD = GLOW_REACH;
+/** The popup pads its frame for the current outline —
+ *  the in-chat block (monochrome, no current outline) stays tight at GRAPH_PAD. */
+const POPUP_PAD = GRAPH_PAD;
 
 // The pan/zoom math now lives in components/pan-zoom.ts (shared with the
 // mermaid focus overlay since the session-overlay wave, 2026-09-19) — same
@@ -682,7 +669,7 @@ export function PlanPopup({ messages, onClose, nodeLink, onFollowNode, dock, onD
 	const plan = usePlanLayout(tree);
 	const { layout } = plan;
 	// The fit box is the PADDED ink box — the diagram renders with POPUP_PAD
-	// (= the glow's reach) so the blurred glow never clips at the frame, and
+	// so the current outline never clips at the frame, and
 	// the fit must account for that padding.
 	const box = useMemo(
 		() => (tree ? { w: layout.width + 2 * POPUP_PAD, h: layout.height + 2 * POPUP_PAD } : { w: 0, h: 0 }),
@@ -848,7 +835,7 @@ export function PlanPopup({ messages, onClose, nodeLink, onFollowNode, dock, onD
 								nodes={tree.nodes}
 								edges={tree.edges}
 								statusOf={statusOf}
-								glowId={statuses?.current ?? null}
+								currentId={statuses?.current ?? null}
 								markerId={markerId}
 								pad={POPUP_PAD}
 								nodeLink={nodeLink}

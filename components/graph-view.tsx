@@ -35,9 +35,9 @@
  *   - Hover: a soft glow halo in the node's own color at a constant
  *     radius, opacity cross-faded ~180ms with the name brightening on
  *     the same factor; the whole halo is hit-testable (picking pad).
- *   - Cluster hulls (vision §1): soft layered translucent fills + a
- *     dashed boundary per cluster, stable hue from the cluster id; the
- *     region label at the centroid fades in over the exact zoom span
+ *   - Cluster territories: a flat tint inside a thin outline, with a gap
+ *     between neighbors; nodes and inner edges share the group's color. The
+ *     region label above the group fades in over the exact zoom span
  *     node labels fade out (THE single zoom control) — and is
  *     toggleable in the settings panel (hulls always draw).
  *   - The persisted labelZoom setting keeps sigma's camera-ratio
@@ -71,10 +71,15 @@ import { NotesImportControl, NotesImportErrors, NotesImportNotices, useNotesImpo
 import { PluginGraphActions } from "@/components/plugin-chrome";
 import { SettingsSlider as SettingSlider, ThinSelect } from "@/components/settings/controls";
 import Link from "next/link";
-import { FileTextIcon, ListTreeIcon, Loader2Icon, SearchIcon, SettingsIcon, WaypointsIcon } from "lucide-react";
-import { graphFolderIds, graphFolderVisibleIds, incrementalLayout, propositionSessionHref, type GraphCostSummary, type GraphNode, type GraphSnapshot } from "@/src/core";
+import { FileTextIcon, GraduationCapIcon, ListTreeIcon, Loader2Icon, SearchIcon, SettingsIcon } from "lucide-react";
+import { LhMark } from "./lh-mark";
+import { formatTaxonomyPath, graphFolderIds, graphFolderVisibleIds, incrementalLayout, propositionSessionHref, type GraphCostSummary, type GraphNode, type GraphSnapshot, type SemanticZoomLevel } from "@/src/core";
 import { planCostLabel } from "@/components/usage-format";
-import { CLUSTER_LIGHTNESS, GraphCanvasRenderer, type GraphRenderSettings } from "./graph-canvas.ts";
+import { GROUP_COLORS } from "./cluster-geometry.ts";
+import { GraphCanvasRenderer, type GraphRenderSettings } from "./graph-canvas.ts";
+import { CLUSTER_LIGHTNESS, GraphCanvasRenderer as OriginalRenderer } from "./graph-canvas-original.ts";
+import { originalPositions, saveOriginalPositions } from "./graph-original.ts";
+import { GraphHierarchyPanel, NodeTaxonomySection, SemanticZoomBar } from "./graph-hierarchy-panel";
 import { useAppearance } from "@/components/settings/appearance";
 import { usePopoverDismiss } from "@/components/popover-dismiss";
 import { INTERACTION_LAYER_Z_BASE } from "@/components/host-dialog";
@@ -120,12 +125,12 @@ import {
 } from "@/src/core";
 
 /** The uniform node look (no state classes — canvas wants hex, not oklch):
- *  the accent color, until the state model lands. */
-const NODE_COLOR_TOKEN = "--primary";
+ *  use the reading ink so theme accents never flood the graph. */
+const NODE_COLOR_TOKEN = "--foreground";
 
 /** Per-device graph camera persistence (zoom+pan view state). v1 in the
  *  key: the stored shape is the renderer's d3 transform {k, x, y}. */
-const CAMERA_STORAGE_KEY = "lh.graph.camera.v1";
+const CAMERA_STORAGE_KEY = "lh.graph.camera.v2";
 
 // ---- Render settings (the settings-panel controls) ------------------------
 //
@@ -136,13 +141,16 @@ type RenderSettings = GraphRenderSettings;
 
 /**
  * Pure filter predicate for the search panel: a node is visible when the
- * query is empty or matches its name or statement (case-insensitive).
- * Exported for tests; the visibility feed just consumes its verdict.
+ * query is empty or matches its name, statement, or semantic taxonomy
+ * path (case-insensitive). Exported for tests; the visibility feed just
+ * consumes its verdict.
  */
-export function isNodeVisible(node: Pick<GraphNode, "name" | "statement">, query: string): boolean {
+export function isNodeVisible(node: Pick<GraphNode, "name" | "statement" | "taxonomy">, query: string): boolean {
 	const q = query.trim().toLowerCase();
 	if (!q) return true;
-	return node.name.toLowerCase().includes(q) || node.statement.toLowerCase().includes(q);
+	if (node.name.toLowerCase().includes(q) || node.statement.toLowerCase().includes(q)) return true;
+	const tax = formatTaxonomyPath(node.taxonomy);
+	return tax.length > 0 && tax.toLowerCase().includes(q);
 }
 
 /** Search alone retains its existing behavior. With an active folder filter,
@@ -478,6 +486,50 @@ function GraphSettingsControl({
 				// distance from the panel's right border.
 				<div ref={panelRef} style={{ zIndex: INTERACTION_LAYER_Z_BASE + popupLayer.order }} className="absolute right-0 top-full mt-2 flex max-h-[60vh] w-72 flex-col rounded-xl border bg-card/85 p-2.5 shadow-lg backdrop-blur">
 					<div className="flex flex-col gap-2 overflow-y-auto pr-2.5">
+							<div className="flex items-center justify-between gap-2 text-[11px] text-muted-foreground">
+								<span>Layout</span>
+								<ThinSelect
+									ariaLabel="Graph layout"
+									value={settings.layout ?? "map"}
+									options={[
+										{ value: "map", label: "By subject" },
+										{ value: "radial", label: "Radial" },
+										{ value: "physics", label: "Physics" },
+										{ value: "original", label: "Original" },
+									]}
+									onChange={(value) => changeSettings((cur) => ({ ...cur, layout: value === "radial" || value === "physics" || value === "original" ? value : "map" }))}
+								/>
+							</div>
+							{/* The original groups by session only. */}
+							{settings.layout !== "original" && <div className="flex items-center justify-between gap-2 text-[11px] text-muted-foreground">
+								<span>Grouping</span>
+								<ThinSelect
+									ariaLabel="Cluster grouping"
+									value={settings.clusterMode ?? "semantic"}
+									options={[
+										{ value: "semantic", label: "Semantic hierarchy" },
+										{ value: "session", label: "Origin (sessions)" },
+									]}
+									onChange={(value) =>
+										changeSettings((cur) => ({
+											...cur,
+											clusterMode: value === "session" ? "session" : "semantic",
+										}))
+									}
+								/>
+							</div>}
+							<SettingSlider
+								label="Line width"
+								min={0}
+								max={100}
+								step={10}
+								value={toLadderPosition(settings.edgeWidth, EDGE_WIDTH_LADDER)}
+								display={sizeDisplay(settings.edgeWidth)}
+								onChange={(p) =>
+									changeSettings((cur) => ({ ...cur, edgeWidth: fromLadderPosition(p, EDGE_WIDTH_LADDER) }))}
+							/>
+							{/* The rest shapes the dots, their regions and their physics. */}
+							{(settings.layout === "physics" || settings.layout === "original") && (<>
 							{/* Size/zoom/region sliders: LADDER-mapped 0-100, step 10 (11
 							    stops, every DEFAULT dead-center at 50, every value a nice
 							    number — src/core/render-settings.ts). Physics keeps the
@@ -491,16 +543,6 @@ function GraphSettingsControl({
 								display={sizeDisplay(settings.nodeSize)}
 								onChange={(p) =>
 									changeSettings((cur) => ({ ...cur, nodeSize: fromLadderPosition(p, NODE_SIZE_LADDER) }))}
-							/>
-							<SettingSlider
-								label="Edge width"
-								min={0}
-								max={100}
-								step={10}
-								value={toLadderPosition(settings.edgeWidth, EDGE_WIDTH_LADDER)}
-								display={sizeDisplay(settings.edgeWidth)}
-								onChange={(p) =>
-									changeSettings((cur) => ({ ...cur, edgeWidth: fromLadderPosition(p, EDGE_WIDTH_LADDER) }))}
 							/>
 							<SettingSlider
 								label="Arrowhead size"
@@ -780,6 +822,7 @@ function GraphSettingsControl({
 									}))}
 							/>
 						</div>
+							</>)}
 					</div>
 				</div>
 			)}
@@ -893,13 +936,12 @@ const NODE_CARD_TYPE = "[--font-prose:var(--font-ui)] " +
 /** The empty graph keeps the first action clear without zero-valued statistics. */
 export function GraphEmptyState() {
 	return (
-		<div className="flex h-full w-full items-center justify-center px-4">
+		<div className="k-graph-empty flex h-full w-full items-center justify-center px-4">
 			<div className="flex flex-col items-center gap-3 text-center text-muted-foreground">
-				<WaypointsIcon className="size-10 opacity-40" strokeWidth={1.25} />
-				<div className="text-lg font-medium text-foreground">Knowledge graph</div>
+				<LhMark className="k-empty-mark size-20" />
+				<h1 className="text-foreground">Nothing mapped yet</h1>
 				<div className="max-w-sm text-sm">
-					<p>Start a session to begin learning.</p>
-					<p className="mt-1 text-xs">Attach your material with the paperclip or drag and drop.</p>
+					<p>Each lecture adds the ideas you worked through and how they connect.</p>
 				</div>
 			</div>
 		</div>
@@ -988,6 +1030,8 @@ export function GraphView({
 
 	// Search panel state: the query text + the settings section toggle.
 	const [query, setQuery] = useState("");
+	const [zoomLevel, setZoomLevel] = useState<SemanticZoomLevel>(3);
+	const [hierarchyOpen, setHierarchyOpen] = useState(false);
 	// Surface-scoped Find: the chains overlay owns it while open.
 	const searchInputRef = useRef<HTMLInputElement>(null);
 	// Render settings: SERVER-persisted (data/render-settings.json via
@@ -1053,8 +1097,8 @@ export function GraphView({
 	// The renderer instance lives across snapshot refetches and settings
 	// changes (its camera is never reset by either); `posRef` carries the
 	// frozen layout out of the layout effect.
-	const rendererRef = useRef<GraphCanvasRenderer | null>(null);
-	const physicsRendererRef = useRef<GraphCanvasRenderer | null>(null);
+	const rendererRef = useRef<GraphCanvasRenderer | OriginalRenderer | null>(null);
+	const physicsRendererRef = useRef<GraphCanvasRenderer | OriginalRenderer | null>(null);
 	const posRef = useRef<Map<string, { x: number; y: number }> | null>(null);
 
 	// FOLDER FILTER (approved plan): view only. The shared organization's
@@ -1326,6 +1370,8 @@ export function GraphView({
 	// created once and read through refs, so they never go stale.
 	const isEmpty = snapshot === null || snapshot.nodes.length === 0;
 	const loading = snapshot === null && !loadFailed;
+	// LearnHarness's renderer, unchanged, with its own positions and camera.
+	const original = settings.layout === "original";
 	useEffect(() => {
 		if (isEmpty) return;
 		const canvas = canvasRef.current;
@@ -1334,9 +1380,10 @@ export function GraphView({
 		// user left it — zoom AND pan, in localStorage (per-device view
 		// state, deliberately NOT the server settings ledger). Absent or
 		// corrupt → undefined → the renderer fits on first open, ever.
+		const cameraKey = original ? `${CAMERA_STORAGE_KEY}.original` : CAMERA_STORAGE_KEY;
 		let initialCamera: { k: number; x: number; y: number } | null = null;
 		try {
-			const stored = localStorage.getItem(CAMERA_STORAGE_KEY);
+			const stored = localStorage.getItem(cameraKey);
 			if (stored) {
 				const parsed = JSON.parse(stored) as { k?: unknown; x?: unknown; y?: unknown };
 				if (
@@ -1359,13 +1406,13 @@ export function GraphView({
 			cameraTimer = setTimeout(() => {
 				cameraTimer = null;
 				try {
-					localStorage.setItem(CAMERA_STORAGE_KEY, JSON.stringify(t));
+					localStorage.setItem(cameraKey, JSON.stringify(t));
 				} catch {
 					// Storage full/blocked: camera persistence is best-effort.
 				}
 			}, 250);
 		};
-		const renderer = new GraphCanvasRenderer(
+		const renderer = new (original ? OriginalRenderer : GraphCanvasRenderer)(
 			canvas,
 			{
 				onSelect: (nodeId, pos) => {
@@ -1404,12 +1451,17 @@ export function GraphView({
 				// Live physics settled: persist the new rest state. Fire-and-
 				// forget — the next snapshot fetch carries the ledger anyway.
 				onCommit: (positions) => {
+					if (original) {
+						saveOriginalPositions(positions);
+						return;
+					}
 					void fetch("/api/graph/positions", {
 						method: "PUT",
 						headers: { "Content-Type": "application/json" },
 						body: JSON.stringify(positions),
 					}).catch((err) => console.error("[graph] positions commit failed", err));
 				},
+				onZoomLevelChange: (level) => setZoomLevel(level),
 			},
 			initialCamera,
 		);
@@ -1423,14 +1475,14 @@ export function GraphView({
 				clearTimeout(cameraTimer);
 				cameraTimer = null;
 				try {
-					localStorage.setItem(CAMERA_STORAGE_KEY, JSON.stringify(lastCamera));
+					localStorage.setItem(cameraKey, JSON.stringify(lastCamera));
 				} catch {
 					// best-effort
 				}
 			}
 			renderer.destroy();
 		};
-	}, [isEmpty]);
+	}, [isEmpty, original]);
 
 	// Feed #1 — data: positions + edges + clusters + resolved colors. Runs
 	// after the layout effect (same commit, declaration order) and after
@@ -1440,9 +1492,10 @@ export function GraphView({
 	// provider applies tokens in a layout effect before this passive feed.
 	useEffect(() => {
 		const renderer = rendererRef.current;
-		const positions = posRef.current;
-		if (!renderer || !snapshot || snapshot.nodes.length === 0 || !positions) return;
-		renderer.setData({
+		if (!renderer || !snapshot || snapshot.nodes.length === 0) return;
+		const positions = original ? originalPositions(snapshot) : posRef.current;
+		if (!positions) return;
+		const data = {
 			nodes: snapshot.nodes.map((n) => ({
 				id: n.id,
 				x: positions.get(n.id)?.x ?? 0,
@@ -1453,24 +1506,30 @@ export function GraphView({
 			logicalEdges: snapshot.logicalEdges.map((e) => ({ from: e.from, to: e.to })),
 			impLinks: snapshot.impLinks,
 			clusters: snapshot.clusters.map((c) => ({ id: c.id, label: c.label, members: c.members })),
+			semanticClusters: snapshot.semanticClusters,
+			clusterMode: settings.clusterMode ?? "semantic",
+			layout: settings.layout === "original" ? undefined : settings.layout ?? "map",
 			colors: {
-				node: tokenHex(NODE_COLOR_TOKEN),
+				node: tokenHex(original ? "--primary" : NODE_COLOR_TOKEN),
 				edge: tokenHex("--muted-foreground"),
 				label: tokenHex("--muted-foreground"),
 				hoverText: tokenHex("--foreground"),
+				background: tokenHex("--background"),
+				groups: GROUP_COLORS[resolvedMode],
 				clusterLightness: CLUSTER_LIGHTNESS[resolvedMode],
 			},
 			// Match the app typography (Geist via the body's stack).
 			fontFamily: getComputedStyle(document.body).fontFamily,
-		});
-	}, [snapshot, isEmpty, resolvedMode, colors]);
+		};
+		renderer.setData(data);
+	}, [snapshot, isEmpty, resolvedMode, colors, settings.clusterMode, settings.layout, original]);
 
 	// Feed #2 — settings: just marks the frame dirty. No rebuild, no
 	// re-layout, no camera touch (the whole point of the new renderer).
 	const deferredSettings = useDeferredValue(settings);
 	useEffect(() => {
 		rendererRef.current?.setSettings(deferredSettings);
-	}, [deferredSettings, isEmpty]);
+	}, [deferredSettings, isEmpty, original]);
 
 	// Feed #3 — visibility: hidden nodes drop out of rendering, picking,
 	// hover, AND labels; edges drop when either endpoint is hidden.
@@ -1478,7 +1537,7 @@ export function GraphView({
 		rendererRef.current?.setVisible(filtering ? visibleIds : null);
 		// The open detail card cannot outlive its node's visibility.
 		setSelected((sel) => (sel && visibleIds.has(sel.node.id) ? sel : null));
-	}, [visibleIds, filtering, isEmpty]);
+	}, [visibleIds, filtering, isEmpty, original]);
 
 	// Feed #4 — region tuning. `isEmpty` in the deps (same as Feed #2):
 	// the settings fetch resolves BEFORE the snapshot creates the renderer,
@@ -1486,7 +1545,7 @@ export function GraphView({
 	// the renderer would silently keep the default tuning forever.
 	useEffect(() => {
 		rendererRef.current?.setRegionTuning(regionTuning);
-	}, [regionTuning, isEmpty]);
+	}, [regionTuning, isEmpty, original]);
 
 	// Feed #5 — physics tuning: rebuilds the live sim in place (drag pins
 	// survive; a mid-settle change re-anneals, the honest response). Same
@@ -1500,7 +1559,7 @@ export function GraphView({
 		const reheat = physicsRendererRef.current === renderer && userTouched.current;
 		renderer.setPhysicsTuning(physicsTuning, reheat);
 		physicsRendererRef.current = renderer;
-	}, [physicsTuning, isEmpty]);
+	}, [physicsTuning, isEmpty, original]);
 
 	// Position the detail card: below the clicked node, flipped above near
 	// the bottom edge, clamped horizontally. Measure before paint, then keep
@@ -1517,6 +1576,40 @@ export function GraphView({
 			selected={folderSelection} onChange={setFolderSelection} />,
 		folderFilterSlot,
 	) : null;
+
+	/** Move to nodes; the original has no such camera move, so it opens the card. */
+	const focusNodes = (ids: ReadonlyArray<string>, select: boolean) => {
+		const renderer = rendererRef.current;
+		if (renderer instanceof GraphCanvasRenderer) renderer.focusNodes(ids, select);
+		else {
+			const node = snapshot?.nodes.find((n) => n.id === ids[0]);
+			if (node) setSelected((sel) => sel && { ...sel, node, sourceIds: snapshot?.nodeSessions[node.id] ?? [] });
+		}
+	};
+
+	const semanticActive =
+		(settings.clusterMode ?? "semantic") === "semantic" &&
+		(snapshot?.semanticClusters?.length ?? 0) > 0;
+
+	const selectedReasoning = useMemo(() => {
+		if (!selected || !snapshot) return { from: [] as GraphNode[], implies: [] as GraphNode[] };
+		const byId = new Map(snapshot.propositions.map((n) => [n.id, n]));
+		const fromIds = new Set<string>();
+		const impliesIds = new Set<string>();
+		for (const chain of snapshot.chains) {
+			if (chain.conclusion === selected.node.id) {
+				for (const p of chain.premises) fromIds.add(p);
+			}
+			if (chain.premises.includes(selected.node.id)) {
+				impliesIds.add(chain.conclusion);
+			}
+		}
+		const resolve = (ids: Set<string>) =>
+			[...ids].map((id) => byId.get(id)).filter((n): n is GraphNode => n !== undefined);
+		return { from: resolve(fromIds), implies: resolve(impliesIds) };
+	}, [selected, snapshot]);
+
+	const selectedAcademics = selected && snapshot?.nodeAcademics ? snapshot.nodeAcademics[selected.node.id] ?? [] : [];
 
 	return (
 		<div className="relative h-full w-full">
@@ -1666,6 +1759,27 @@ export function GraphView({
 			))}
 			</div>
 
+			{!isEmpty && !original && (
+				<SemanticZoomBar
+					semanticActive={semanticActive}
+					activeLevel={zoomLevel}
+					onSelectLevel={(level) => {
+						if (rendererRef.current instanceof GraphCanvasRenderer) rendererRef.current.zoomToSemanticLevel(level);
+					}}
+					panelOpen={hierarchyOpen}
+					onTogglePanel={() => setHierarchyOpen((o) => !o)}
+				/>
+			)}
+			{!isEmpty && !original && hierarchyOpen && snapshot && (
+				<GraphHierarchyPanel
+					propositions={snapshot.propositions}
+					nodeAcademics={snapshot.nodeAcademics}
+					onFocusNodes={(nodeIds) => focusNodes(nodeIds, false)}
+					onSelectNode={(nodeId) => focusNodes([nodeId], true)}
+					onClose={() => setHierarchyOpen(false)}
+				/>
+			)}
+
 			{selected && !isEmpty && (
 				<div
 					ref={cardRef}
@@ -1675,9 +1789,79 @@ export function GraphView({
 					// lh-no-drag: the card is placed anywhere on the canvas —
 					// when it lands in the top strip it must stay interactive
 					// over home.tsx's drag surface (2026-09-17).
-					className="lh-no-drag absolute z-10 w-80 max-w-[calc(100%-1rem)] rounded-xl border bg-card p-4 text-left shadow-lg"
+					className="lh-no-drag absolute z-10 max-h-[70vh] w-80 max-w-[calc(100%-1rem)] overflow-y-auto rounded-xl border bg-card p-4 text-left shadow-lg"
 				>
+					<NodeTaxonomySection
+						key={selected.node.id}
+						nodeId={selected.node.id}
+						taxonomy={selected.node.taxonomy}
+						onSaved={(nextTax) => {
+							setSelected((prev) =>
+								prev && prev.node.id === selected.node.id
+									? { ...prev, node: { ...prev.node, taxonomy: nextTax } }
+									: prev,
+							);
+						}}
+					/>
 					<NodeCardText name={selected.node.name} statement={selected.node.statement} />
+					{(selectedReasoning.from.length > 0 || selectedReasoning.implies.length > 0) && (
+						<div className="mt-3 flex flex-col gap-1.5 border-t pt-2.5 text-xs">
+							{selectedReasoning.from.length > 0 && (
+								<div>
+									<div className="mb-1 text-[11px] text-muted-foreground">Follows from</div>
+									<div className="flex flex-wrap gap-1">
+										{selectedReasoning.from.map((node) => (
+											<button
+												key={node.id}
+												type="button"
+												onClick={() => focusNodes([node.id], true)}
+												className="rounded-md border px-1.5 py-0.5 text-[11px] text-foreground/90 transition-colors hover:bg-accent"
+											>
+												{node.name}
+											</button>
+										))}
+									</div>
+								</div>
+							)}
+							{selectedReasoning.implies.length > 0 && (
+								<div>
+									<div className="mb-1 text-[11px] text-muted-foreground">Implies</div>
+									<div className="flex flex-wrap gap-1">
+										{selectedReasoning.implies.map((node) => (
+											<button
+												key={node.id}
+												type="button"
+												onClick={() => focusNodes([node.id], true)}
+												className="rounded-md border px-1.5 py-0.5 text-[11px] text-foreground/90 transition-colors hover:bg-accent"
+											>
+												{node.name}
+											</button>
+										))}
+									</div>
+								</div>
+							)}
+						</div>
+					)}
+					{selectedAcademics.length > 0 && (
+						<div className="mt-3 flex flex-col gap-1 border-t pt-2.5">
+							<div className="text-xs text-muted-foreground">Classes</div>
+							{selectedAcademics.map((origin) => (
+								<div key={`${origin.semester}:${origin.course}:${origin.sessionId}`} className="flex items-center gap-1.5">
+									<GraduationCapIcon className="size-3.5 shrink-0 text-muted-foreground" />
+									<Link
+										href={propositionSessionHref(selected.node, origin.sessionId)}
+										scroll={false}
+										className="min-w-0 flex-1 truncate rounded-md px-1.5 py-1 text-xs text-foreground transition-colors hover:bg-accent"
+										title={`${origin.semester} › ${origin.course} › ${origin.sessionTitle}`}
+									>
+										<span className="text-muted-foreground">{origin.semester} › </span>
+										<span className="font-medium">{origin.course}</span>
+										<span className="text-muted-foreground"> › {origin.sessionTitle}</span>
+									</Link>
+								</div>
+							))}
+						</div>
+					)}
 					{selected.sourceIds.length > 0 ? (
 						<div className="mt-3 flex flex-col gap-1">
 							<div className="text-xs text-muted-foreground">Sessions</div>

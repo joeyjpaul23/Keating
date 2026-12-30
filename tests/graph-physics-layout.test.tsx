@@ -26,7 +26,7 @@ it("opening and recreating the canvas preserve saved positions; a physics edit m
 	t.mock.method(globalThis, "getComputedStyle", (element: Element) => ({ ...computedStyle(element), getPropertyValue: () => "" }));
 	// No paint in this synthetic DOM. The renderer's real data feed, frame
 	// loop, d3 simulation, settle detection and commit debounce all run.
-	t.mock.method(dom.window.HTMLCanvasElement.prototype, "getContext", () => ({ setTransform() {} }));
+	t.mock.method(dom.window.HTMLCanvasElement.prototype, "getContext", () => ({ setTransform() {}, measureText: (text: string) => ({ width: text.length * 5 }) }));
 	t.mock.method(GraphCanvasRenderer.prototype as unknown as { draw(): void }, "draw", () => {});
 	let data: CanvasData | undefined;
 	const setData = GraphCanvasRenderer.prototype.setData;
@@ -82,9 +82,8 @@ it("opening and recreating the canvas preserve saved positions; a physics edit m
 	try {
 		await act(async () => root.render(<InteractionLayersProvider><ServerEventsProvider connect={() => ({ close() {}, onOpen() {}, onEvent() {} })}><GraphView /></ServerEventsProvider></InteractionLayersProvider>));
 		await drain();
-		assert.deepEqual(currentPositions(), positions, "default tuning before settings arrive leaves the layout still");
-		assert.deepEqual(commits, []);
-		await act(async () => resolveSettings(Response.json({ ...DEFAULT_RENDER_SETTINGS, physics: { ...DEFAULT_RENDER_SETTINGS.physics, depthMode: "vertical" } })));
+		assert.deepEqual(commits, [], "placing nodes by subject never touches the saved layout");
+		await act(async () => resolveSettings(Response.json({ ...DEFAULT_RENDER_SETTINGS, layout: "physics", physics: { ...DEFAULT_RENDER_SETTINGS.physics, depthMode: "vertical" } })));
 		await drain();
 		assert.deepEqual(currentPositions(), positions, "saved tuning after graph load leaves the layout still");
 		assert.deepEqual(commits, []);

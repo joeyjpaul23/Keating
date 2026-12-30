@@ -70,7 +70,9 @@ export function ProbeDoneCard({ part }: { part: { input?: unknown; output?: unkn
 				<TranscriptChevron />
 			</TranscriptSummary>
 			<div className="divide-y">
-				{strands.map((s, i) => (
+				{assessment?.measuredBoundary && <p className="p-3">Measured boundary · {assessment.measuredBoundary}</p>}
+ {assessment?.teachingStart && <p className="p-3">Proposed start · {assessment.teachingStart}</p>}
+ {strands.map((s, i) => (
 					<div key={i} className="px-3 py-2">
 						<ToolContentResponse className="text-sm font-medium">{s.strand}</ToolContentResponse>
 						<ToolContentResponse className="mt-0.5 text-sm text-muted-foreground">{s.assessment}</ToolContentResponse>

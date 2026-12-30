@@ -54,23 +54,21 @@ import { FontMenuList } from "./model-menu";
 import { ThemeCards } from "./theme-cards.tsx";
 import { CommitInput, SettingsMenuTrigger, SettingsRow, Toggle } from "./controls.tsx";
 
-/** The slider position past the last width step: Full (no cap). */
-const TRANSCRIPT_FULL_POSITION = TRANSCRIPT_WIDTH_MAX_REM + TRANSCRIPT_WIDTH_STEP_REM;
-
-/** The transcript width's label: px at the root's 16px rem, or Full.
- *  Exported for tests. */
+/** The transcript width's label: px at the root's 16px rem. The last step is
+ *  wider than any ordinary window, so it reads as Full. Exported for tests. */
 export function transcriptWidthLabel(rem: number | null): string {
-	return rem === null ? "Full" : `${rem * 16}px`;
+	return rem === null ? "Auto" : rem >= TRANSCRIPT_WIDTH_MAX_REM ? "Full" : `${rem * 16}px`;
 }
 
 /**
- * Transcript width: a slider whose last position is Full. The thumb moves
+ * Transcript width: a slider whose last position reads Full. The thumb moves
  * a local draft while dragging; the section PUT happens once, on the
  * native `change` (release / keyboard step) — not one write per tick.
  */
-function TranscriptWidthSlider({ value, onCommit }: { value: number | null; onCommit: (rem: number | null) => void }) {
-	const position = value ?? TRANSCRIPT_FULL_POSITION;
+function TranscriptWidthSlider({ value, onCommit }: { value: number | null; onCommit: (rem: number) => void }) {
+	const position = value ?? TRANSCRIPT_WIDTH_MIN_REM;
 	const [draft, setDraft] = useState(position);
+	const shown = value === null && draft === position ? null : draft;
 	const inputRef = useRef<HTMLInputElement>(null);
 	const commitRef = useRef(onCommit);
 	commitRef.current = onCommit;
@@ -79,29 +77,27 @@ function TranscriptWidthSlider({ value, onCommit }: { value: number | null; onCo
 		const input = inputRef.current;
 		if (!input) return;
 		const onChange = () => {
-			const next = Number(input.value);
-			commitRef.current(next >= TRANSCRIPT_FULL_POSITION ? null : next);
+			commitRef.current(Number(input.value));
 		};
 		input.addEventListener("change", onChange);
 		return () => input.removeEventListener("change", onChange);
 	}, []);
-	const draftRem = draft >= TRANSCRIPT_FULL_POSITION ? null : draft;
 	return (
 		<span className="flex items-center gap-2">
 			<input
 				ref={inputRef}
 				type="range"
 				aria-label="Transcript width"
-				aria-valuetext={transcriptWidthLabel(draftRem)}
+				aria-valuetext={transcriptWidthLabel(shown)}
 				data-testid="input-transcript-width"
 				min={TRANSCRIPT_WIDTH_MIN_REM}
-				max={TRANSCRIPT_FULL_POSITION}
+				max={TRANSCRIPT_WIDTH_MAX_REM}
 				step={TRANSCRIPT_WIDTH_STEP_REM}
 				value={draft}
 				onChange={(e) => setDraft(Number(e.target.value))}
 				className="h-1.5 w-40 accent-primary"
 			/>
-			<span data-testid="transcript-width-value" className="w-12 text-right text-[11px] tabular-nums text-muted-foreground">{transcriptWidthLabel(draftRem)}</span>
+			<span data-testid="transcript-width-value" className="w-12 text-right text-[11px] tabular-nums text-muted-foreground">{transcriptWidthLabel(shown)}</span>
 		</span>
 	);
 }
@@ -470,7 +466,7 @@ export function AppearanceSection({
 			</SettingsRow>
 			<SettingsRow label="Session names in serif" testid="row-session-serif">
 				<Toggle
-					checked={appearance?.sessionNameSerif ?? true}
+					checked={resolved.sessionNameSerif}
 					label="session names serif"
 					onChange={(on) => onSectionChange({ ...appearance, sessionNameSerif: on })}
 				/>
@@ -507,8 +503,7 @@ export function AppearanceSection({
 			<SettingsRow label="Transcript width" testid="row-transcript-width">
 				<TranscriptWidthSlider
 					value={resolved.transcriptMaxWidth}
-					// Full = absence (the unset representation for numbers).
-					onCommit={(rem) => { void onSectionChange({ ...appearance, transcriptMaxWidth: rem ?? undefined }); }}
+					onCommit={(rem) => { void onSectionChange({ ...appearance, transcriptMaxWidth: rem }); }}
 				/>
 			</SettingsRow>
 			<SettingsRow label="Adapt question layout" testid="row-adaptive-questions">

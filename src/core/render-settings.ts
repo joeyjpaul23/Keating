@@ -60,6 +60,15 @@ export interface GraphRenderSettings {
 	 *  constant at any zoom, unlike labelSize which scales with the
 	 *  graph). Defaults to the old REGION_LABEL_SIZE constant (14). */
 	clusterLabelSize: number;
+	/** Optional cluster grouping mode: "semantic" (4-level conceptual
+	 *  hierarchy) or "session" (birth-session origin). Omitted defaults to
+	 *  "semantic" when semantic clusters exist. */
+	clusterMode?: "semantic" | "session";
+	/** "map" (default when omitted): nodes placed by subject.
+	 *  "radial": every subject radiates from one starting node.
+	 *  "physics": live physics, with the region and physics settings.
+	 *  "original": the LearnHarness view this app started from. */
+	layout?: "map" | "radial" | "physics" | "original";
 	/** Region rendering (the blurred cluster tints). Server-persisted
 	 *  since 2026-09-13 (user request) — was session-only dev state. */
 	regions: RegionTuning;
@@ -102,6 +111,8 @@ export function sanitizeRenderSettings(raw: unknown): GraphRenderSettings {
 			CLUSTER_LABEL_SIZE_LADDER,
 			DEFAULT_RENDER_SETTINGS.clusterLabelSize,
 		),
+		...(r.clusterMode === "semantic" || r.clusterMode === "session" ? { clusterMode: r.clusterMode } : {}),
+		...(r.layout === "map" || r.layout === "radial" || r.layout === "physics" || r.layout === "original" ? { layout: r.layout } : {}),
 		// Nested sections (2026-09-13): old files lack them → defaults.
 		// Legacy files also reset regions.dilation (its units changed with
 		// the pivot); the rest of the section's semantics are untouched.

@@ -16,6 +16,22 @@ macOS icon compilation requires **macOS 26+ and Xcode 26+** for `build/icon.icon
 
 The custom app bar remains on all platforms. macOS has left traffic lights/system menu; Windows/Linux use right-side native Window Controls Overlay and reveal the native menu with Alt.
 
+## Your own Mac app, updated from this checkout
+
+`npm run desktop:install` builds this checkout, replaces `/Applications/Keating.app` and opens it. It needs Apple Silicon, Xcode 26+, and installed dependencies (`npm install`, `npm run plugins:setup`). It uses a local signature, so no developer certificate is involved. Such a build runs only on the Mac that made it.
+
+After that, change the code and choose **Keating → Check for Updates…**. The app builds the checkout as it stands, committed or not, then offers **Restart**. Quitting also installs a finished build. **Settings → General → Automatic updates** makes it check at launch and every 24 hours; the first install leaves this off so half-finished work is not built unasked.
+
+- The build runs on a copy in `~/Library/Caches/Keating-build`, made only of files git does not ignore. A running dev server is unaffected.
+- The new server must start and answer before the build is offered. If anything fails, the installed app stays as it was and the reason is in `~/Library/Caches/Keating-build/update.log`.
+- The app being replaced is kept at `~/Library/Caches/Keating-build/previous/Keating.app`. If an update won't open, copy it back or fix the code and run `npm run desktop:install` again.
+- These builds never read the release feed below, which serves upstream LearnHarness. Moving or renaming the checkout, or removing the Node version it was installed with, needs a fresh `npm run desktop:install`.
+- macOS treats every local build as a new app, so it may ask for microphone access again after an update.
+
+Sessions live in `~/Library/Application Support/Keating` and updates do not touch them. `npm run dev` keeps its own separate `data/` folder. The first install turns on [Claude Code](claude-code.md) for every model slot, using the account the `claude` command is signed in to. ChatGPT, GitHub Copilot and Grok sign-in are in Settings → Providers.
+
+Code: [`scripts/desktop-source.mjs`](../scripts/desktop-source.mjs), [`electron/source-updates.cjs`](../electron/source-updates.cjs).
+
 ## Build pipeline
 
 Build **on each target OS**. Next traces native binaries for its build machine; a macOS standalone tree is not a Windows/Linux payload.
@@ -66,11 +82,11 @@ The draft must contain **exactly 11 uploaded, nonempty assets**:
 
 | Assets | Purpose |
 | --- | --- |
-| `LearnHarness-<v>-arm64.dmg` + `.blockmap` | macOS installer |
-| `LearnHarness-<v>-arm64-mac.zip` + `.blockmap` | macOS updater |
-| `LearnHarness-<v>-x64-setup.exe` + `.blockmap` | Windows installer/updater |
-| `LearnHarness-<v>-x86_64.AppImage` | Linux AppImage |
-| `LearnHarness-<v>-amd64.deb` | Debian package |
+| `Keating-<v>-arm64.dmg` + `.blockmap` | macOS installer |
+| `Keating-<v>-arm64-mac.zip` + `.blockmap` | macOS updater |
+| `Keating-<v>-x64-setup.exe` + `.blockmap` | Windows installer/updater |
+| `Keating-<v>-x86_64.AppImage` | Linux AppImage |
+| `Keating-<v>-amd64.deb` | Debian package |
 | `latest-mac.yml`, `latest.yml`, `latest-linux.yml` | Updater feeds |
 
 Feed versions, exact referenced asset sets, bare filenames, sizes, and legacy path/hash fields must agree; macOS's ZIP must be first. Missing/stale extra assets, path traversal/URLs, or builder naming drift fail validation. The validator does not download/hash every installer; it checks draft metadata and downloaded feeds.

@@ -25,7 +25,9 @@ export interface ProbeStrand {
 
 /** The prober's read of the learner, carried by probe_done. */
 export interface ProbeAssessment {
-	strands: ProbeStrand[];
+	measuredBoundary?: string;
+ teachingStart?: string;
+ strands: ProbeStrand[];
 	/** Optional overall synthesis: the learner's apparent goal and edge. */
 	summary?: string;
 }
@@ -44,7 +46,9 @@ export interface ProbeDoneInput {
 export const probeDoneInputSchema = Type.Object({
 	assessment: Type.Object(
 		{
-			strands: Type.Array(
+			measuredBoundary: Type.Optional(Type.String({description:"Highest independently demonstrated reasoning. State uncertainty."})),
+ teachingStart: Type.Optional(Type.String({description:"Proposed first prerequisite for recall given the learner's requested depth, subject to approval."})),
+ strands: Type.Array(
 				Type.Object({
 					strand: Type.String({
 						description:

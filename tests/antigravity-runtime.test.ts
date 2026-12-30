@@ -1170,7 +1170,7 @@ for (const kind of ["denied", "denied then reply", "different session", "denied 
 		const successful = kind === "denied then reply" || kind === "denied after real read";
 		assert.equal(assistant.stopReason, successful ? "stop" : "error");
 		if (kind === "denied") {
-			assert.match(assistant.errorMessage ?? "", /stopped without replying after requesting a tool LearnHarness couldn.t approve/);
+			assert.match(assistant.errorMessage ?? "", /stopped without replying after requesting a tool Keating couldn.t approve/);
 			assert.doesNotMatch(assistant.errorMessage ?? "", /private-fixture-/);
 		} else if (kind === "denied then native error") assert.equal(assistant.errorMessage, "Antigravity did not complete the request");
 		else if (kind === "denied then bad close") assert.equal(assistant.errorMessage, "Antigravity did not acknowledge native session close");
@@ -1187,7 +1187,7 @@ for (const kind of ["denied", "denied then reply", "different session", "denied 
 			const setups = fixture.observed.filter(req => req.method === "session/new" || req.method === "session/resume");
 			assert.deepEqual(setups.map(req => req.method), ["session/new", "session/resume"]);
 			assert.deepEqual(setups[0]?.params?._meta, setups[1]?.params?._meta);
-			assert.match(JSON.stringify(setups[0]?.params?._meta), /Tutor.*For learner files, use the LearnHarness file tools/);
+			assert.match(JSON.stringify(setups[0]?.params?._meta), /Tutor.*For learner files, use the Keating file tools/);
 		}
 	} finally { await closeLiveAcpSession(chatId); }
 });

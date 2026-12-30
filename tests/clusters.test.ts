@@ -7,7 +7,7 @@
 import { strict as assert } from "node:assert";
 import { describe, test } from "node:test";
 import { MIN_CLUSTER_SIZE } from "../src/core/clusters.ts";
-import { clusterHue } from "../components/cluster-geometry.ts";
+import { clusterHue, GROUP_COLORS, groupColors } from "../components/cluster-geometry.ts";
 
 describe("MIN_CLUSTER_SIZE", () => {
 	test("is 3 (the render threshold — below this, no hull)", () => {
@@ -23,5 +23,15 @@ describe("clusterHue", () => {
 		for (let i = 0; i < 40; i++) hues.add(clusterHue(`cluster-${i}`));
 		assert.ok(hues.size > 20, `expected spread, got ${hues.size} distinct hues for 40 ids`);
 		for (const h of hues) assert.ok(h >= 0 && h < 360);
+	});
+});
+describe("groupColors", () => {
+	const ids = Array.from({ length: 10 }, (_, i) => `group-${i}`);
+	test("no two groups share a color until the palette runs out", () => {
+		assert.equal(new Set(groupColors(ids, GROUP_COLORS.dark).values()).size, 10);
+		assert.equal(groupColors([...ids, "extra"], GROUP_COLORS.dark).size, 11);
+	});
+	test("does not depend on the order groups arrive in", () => {
+		assert.deepEqual(groupColors([...ids].reverse(), GROUP_COLORS.dark), groupColors(ids, GROUP_COLORS.dark));
 	});
 });

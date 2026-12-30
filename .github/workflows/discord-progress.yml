@@ -115,7 +115,7 @@ jobs:
                   if len(url) > 2048:
                       return None
                   label = "Prerelease" if release["prerelease"] else "Released"
-                  version = link(f"LearnHarness {tag}", url)
+                  version = link(f"Keating {tag}", url)
                   description = f"{label}: {version}\n[Download](https://learnharness.ai/download/)"
               else:
                   return None
@@ -137,7 +137,7 @@ jobs:
               try:
                   request = urllib.request.Request(
                       webhook, data=json.dumps(payload, ensure_ascii=True).encode("utf-8"),
-                      headers={"Content-Type": "application/json", "User-Agent": "LearnHarness-progress"},
+                      headers={"Content-Type": "application/json", "User-Agent": "Keating-progress"},
                       method="POST",
                   )
                   # Do not forward webhook credentials through ambient proxies/redirects.

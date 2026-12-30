@@ -6,7 +6,7 @@
 
 This is the complete structural reference generated from the matching portable SDK. It includes public type exports, every declared field/method/overload, nested object members and referenced local supporting types. Follow the linked guides for lifecycle, validation, recovery and interaction rules; types alone do not promise runtime behavior.
 
-The SDK is **type-only**. Call the contexts supplied by LearnHarness, not runtime imports from `learnharness-plugin-api`. Host implementation functions/constants may occur in declaration files; they are not callable SDK exports. Supporting declarations below explain type relationships, not extra plugin capabilities. Opaque identities remain host-created.
+The SDK is **type-only**. Call the contexts supplied by Keating, not runtime imports from `learnharness-plugin-api`. Host implementation functions/constants may occur in declaration files; they are not callable SDK exports. Supporting declarations below explain type relationships, not extra plugin capabilities. Opaque identities remain host-created.
 
 ## Entry points
 
@@ -293,10 +293,13 @@ These are reachable through public data, event, inheritance or helper-type relat
 - [SideChatMessage](contracts-chat.md#sidechatmessage) — `contracts-chat`
 - [SideChatThread](contracts-chat.md#sidechatthread) — `contracts-chat`
 - [TurnUsage](contracts-chat.md#turnusage) — `contracts-chat`
+- [AcademicOrigin](contracts-graph.md#academicorigin) — `contracts-graph`
 - [Cluster](contracts-graph.md#cluster) — `contracts-graph`
 - [EmissionStats](contracts-graph.md#emissionstats) — `contracts-graph`
 - [GraphEdge](contracts-graph.md#graphedge) — `contracts-graph`
 - [ProvenancePoint](contracts-graph.md#provenancepoint) — `contracts-graph`
+- [SemanticCluster](contracts-graph.md#semanticcluster) — `contracts-graph`
+- [SemanticTaxonomy](contracts-graph.md#semantictaxonomy) — `contracts-graph`
 - [JobUsage](contracts-jobs.md#jobusage) — `contracts-jobs`
 - [CatalogDefaults](contracts-models.md#catalogdefaults) — `contracts-models`
 - [CatalogProvider](contracts-models.md#catalogprovider) — `contracts-models`
@@ -354,6 +357,6 @@ These are reachable through public data, event, inheritance or helper-type relat
 
 ## External types
 
-Standard JavaScript/DOM types (`Promise`, `AbortSignal`, `File`, `HTMLElement`, and utility types) use their standard contracts. Pi model/messages/tools and TypeBox schemas use the exact peer versions declared by the bundled SDK's `package.json`. Supply those peers when typechecking; they are development types, not permission to import private LearnHarness runtime modules.
+Standard JavaScript/DOM types (`Promise`, `AbortSignal`, `File`, `HTMLElement`, and utility types) use their standard contracts. Pi model/messages/tools and TypeBox schemas use the exact peer versions declared by the bundled SDK's `package.json`. Supply those peers when typechecking; they are development types, not permission to import private Keating runtime modules.
 
-Coverage: **228 public types**, **68 supporting declarations**, **1297 declared member signatures/variants**. Generation contains no build timestamps or absolute source paths.
+Coverage: **228 public types**, **71 supporting declarations**, **1319 declared member signatures/variants**. Generation contains no build timestamps or absolute source paths.

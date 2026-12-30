@@ -602,8 +602,9 @@ export function MathDisplay(props: ComponentProps<"span"> & ExtraProps) {
  *  --lh-ink-strong, weight 700 (beating the old 600 utility). */
 export function MarkdownStrong(props: ComponentProps<"strong"> & ExtraProps) {
 	const { children, className, node, ...rest } = props;
-	return (
-		<strong data-streamdown="strong" className={className} {...rest}>
+	if(typeof children==="string"&&/^(ref [a-f0-9-]{36}|source [a-f0-9-]{36}( \d+)?|claim [\w-]+|video [\w-]{11} \d+)$/.test(children))return <button type="button" className="rounded border px-1 text-xs" onClick={()=>window.dispatchEvent(new CustomEvent("study-preview",{detail:children}))}>{children.split(" ")[0]} ↗</button>;
+ return (
+  <strong data-streamdown="strong" className={className} {...rest}>
 			{children}
 		</strong>
 	);

@@ -16,6 +16,7 @@
  */
 
 export * from "./contracts.ts";
+export * from "./semantic-hierarchy.ts";
 export { embedLearnerImage } from "./learner-image-svg.ts";
 export * from "./ports.ts";
 export * from "./chains.ts";
@@ -36,6 +37,8 @@ export * from "./events.ts";
 // client bundle (verified 2026-09-13: chunks contained it while this
 // line existed). Same logic as layout-settle.ts below.
 export * from "./layout.ts";
+// Session grouping is pure too; the "original" graph layout settles with it.
+export { attachImpToCommunities, birthSessionPartition } from "./session-clusters.ts";
 export * from "./plan-tree.ts";
 export * from "./phases.ts";
 export * from "./pending.ts";

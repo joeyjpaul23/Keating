@@ -5,6 +5,8 @@ import { usePathname, useRouter } from "next/navigation";
 import { SurfaceRegion, usePageSurfaceBoundary, useSurfaceChromeStyle } from "./plugin-surfaces";
 import { RightPanelRegion, RightPanelRevealButton } from "./right-panel";
 import { Conversation, ConversationContent, ConversationEmptyState } from "@/components/ai-elements/conversation";
+import { study, type Course } from "./study-store";
+import { SourceImport } from "./source-import";
 import { Composer } from "@/components/composer";
 import { DictationBar, joinDictation, useDictation } from "@/components/dictation";
 import { useFieldCycle } from "@/components/field-cycle";
@@ -60,6 +62,7 @@ export async function startDraftSession(
 	/** Whether the picks ride the create: native practice always; a plugin
 	 *  kind only when it offers graph picks (graphPicksFor). */
 	graphPicks = mode === "practice",
+ context = "",
 ): Promise<string | null> {
 	const t = text.trim();
 	if (!t && !files.length) return null;
@@ -73,7 +76,7 @@ export async function startDraftSession(
 		fetchLike,
 		settingsIdentity,
 		files,
-		signal,
+		signal, context,
 	);
 }
 
@@ -89,6 +92,7 @@ export function DraftShell({
 	onSend,
 	startError = false,
 	setupCta,
+	preferences,
 	mode = "teach",
 	picks = [],
 	onOpenPicker,
@@ -102,6 +106,7 @@ export function DraftShell({
 	onChange: (v: string) => void;
 	onSend: (captureImages?: CaptureClipboardSubmission) => void;
 	startError?: boolean;
+ preferences?: ReactNode;
 	/** Draft presentation follows the chosen kind's shape. */
 	mode?: "teach" | "practice" | "free";
 	/** Whether the draft offers knowledge-graph picks: native practice, and
@@ -199,8 +204,8 @@ export function DraftShell({
 					<div className="pointer-events-none sticky bottom-0 mt-auto min-w-0 flex-1">
 						<Conversation className="h-full min-w-0 flex-1" initial="instant">
 							<ConversationContent className="min-h-full gap-0 p-0">
-								<ConversationEmptyState
-									title={pluginKind ? (pluginKind.available && pluginKind.label ? `New ${pluginKind.label} session` : "New session") : mode === "practice" ? "New practice session" : "New session"}
+								<ConversationEmptyState className="k-draft-title"
+									title={pluginKind ? (pluginKind.available && pluginKind.label ? `New ${pluginKind.label} session` : "New session") : mode === "practice" ? "New practice session" : "New lecture"}
 									description={
 										mode === "free" ? undefined
 											: mode === "teach" ? "The teacher will open by probing what you already know."
@@ -214,6 +219,7 @@ export function DraftShell({
 						<div className="h-24 bg-gradient-to-t from-background via-background/85 to-transparent" />
 						<div className="bg-background pb-4">
 							<div className={DOCK}>
+								{preferences}
 								<ComposerActions
 									picker={(picks.length > 0 || graphPicks) && (
 										<NodePickerControl count={picks.length} onOpen={onOpenPicker} onClear={onClearPicks} />
@@ -345,7 +351,42 @@ export function NewSession({ initialConfigured, mode = "teach", initialKind }: {
 	const [setupOpen, setSetupOpen] = useState(false);
 
 	const kindAvailable = pluginKind?.available ?? true;
-	const send = useCallback((captureImages?: CaptureClipboardSubmission) => {
+	const [depth,setDepth] = useState("choose during plan approval");
+ const [semester,setSemester] = useState("");
+ const [course,setCourse] = useState("");
+ const [sources,setSources] = useState("");
+	const [classes, setClasses] = useState<Course[]>([]);
+	useEffect(() => {
+		if (typeof location === "undefined") return;
+		const params = new URLSearchParams(location.search);
+		const review = params.get("review");
+		if (!textRef.current) {
+			if (review && mode === "practice")
+				applyText(
+					"Test my unaided recall of " + review + " using an unfamiliar context. Do not name the target in the problem.",
+				);
+		}
+		const name = params.get("course"),
+			term = params.get("semester") ?? "";
+		void study<Course>("classes")
+			.then((rows) => {
+				setClasses(rows);
+				if (name) {
+					setCourse(name);
+					setSemester(term);
+					setSources(rows.find((c) => c.course === name && c.semester === term)?.sources ?? "");
+				}
+			})
+			.catch(console.error);
+	}, []);
+
+ const current=classes.find(c=>c.semester===semester&&c.course===course);
+ const context = [
+  mode==="teach" ? "Review depth after probing: "+depth : "",
+  course.trim() ? "Class: "+semester+" / "+course+". Prioritize instructor methods. Label outside additions." : "",
+  sources.trim() ? "Study sources: "+sources : ""
+ ].filter(Boolean).join("\n");
+ const send = useCallback((captureImages?: CaptureClipboardSubmission) => {
 		if (startingRef.current || !kindAvailable) return;
 		const draft = textRef.current.trim();
 		const files = captureImages?.().files ?? [];
@@ -374,10 +415,16 @@ export function NewSession({ initialConfigured, mode = "teach", initialKind }: {
 		setBusy(true);
 		setStartError(false);
 		void startDraftSession(draft, fetch, mode === "practice" || pluginKindId ? (pluginKindId ?? "practice") : undefined, graphPicks ? picksRef.current : undefined,
-			starterRef.current, JSON.stringify(catalog?.slots.strong), files, start.signal, graphPicks)
-			.then((target) => {
+			starterRef.current, JSON.stringify(catalog?.slots.strong), files, start.signal, graphPicks, context)
+			.then(async (target) => {
 				start.signal.throwIfAborted();
-				if (target) router.push(target);
+				if (target) {
+ if(!pluginKindId&&course.trim()){
+ const saved={semester,course,sources,sessions:[{path:target,title:draft},...(current?.sessions??[])]};
+ try{await study<Course>("classes",old=>{const same=(c:Course)=>c.course===course&&c.semester===semester;return [{...saved,sessions:[saved.sessions[0]!,...(old.find(same)?.sessions??[])]},...old.filter(c=>!same(c))]})}catch{alert("Class could not be saved locally. The session will still open.")}
+ }
+ router.push(target);
+ }
 				else { startingRef.current = null; setBusy(false); }
 			})
 			.catch(() => {
@@ -385,11 +432,24 @@ export function NewSession({ initialConfigured, mode = "teach", initialKind }: {
 				setBusy(false);
 				if (!start.signal.aborted) setStartError(true);
 			});
-	}, [router, configured, zeroKeys, catalog, mode, pluginKindId, kindAvailable, graphPicks]);
+	}, [router, configured, zeroKeys, catalog, mode, pluginKindId, kindAvailable, graphPicks, context, classes,current,semester,course,sources]);
 
 	return (
 		<>
 			<DraftShell
+ preferences={!pluginKind && <div className="k-options pointer-events-auto flex flex-wrap gap-3 py-2 text-sm">
+ {mode==="teach" && <label>Review before teaching <select value={depth} onChange={e=>setDepth(e.target.value)}>
+ {["choose during plan approval","start at measured edge","1 prerequisite back","2 prerequisites back","3 prerequisites back","4 prerequisites back","from foundations"].map(d=><option key={d}>{d}</option>)}</select></label>}
+ <details><summary>{course||"Class"} &amp; sources</summary><div className="grid gap-2 p-2">
+ <select aria-label="Saved classes" value={current?classes.indexOf(current):""} onChange={e=>{const c=classes[Number(e.target.value)];if(!e.target.value){setSemester("");setCourse("");setSources("");return}if(c){setSemester(c.semester);setCourse(c.course);setSources(c.sources)}}}>
+ <option value="">New or independent study</option>{Array.from(new Set(classes.map(c=>c.semester))).sort().map(term=><optgroup key={term} label={term||"Unfiled"}>{classes.map((c,i)=>c.semester===term?<option key={i} value={i}>{c.course}</option>:null)}</optgroup>)}</select>
+ {current&&<div className="max-h-24 overflow-auto">{current.sessions.map(s=><a className="block underline" key={s.path} href={s.path}>{s.title||"Image session"}</a>)}</div>}
+ <input placeholder="Semester" value={semester} onChange={e=>setSemester(e.target.value)}/>
+ <input placeholder="Class (optional)" value={course} onChange={e=>setCourse(e.target.value)}/>
+ <button type="button" disabled={!course.trim()} onClick={async()=>{try{setClasses(await study<Course>("classes",old=>{const same=(c:Course)=>c.semester===semester&&c.course===course;return [{semester,course,sources,sessions:old.find(same)?.sessions??[]},...old.filter(c=>!same(c))]}))}catch(e){alert(String(e))}}}>Save class & sources</button>
+ <SourceImport append={line=>setSources(old=>[old,line].filter(Boolean).join("\n"))}/>
+ <textarea placeholder="Source paths, links or notes sent to the tutor" value={sources} onChange={e=>setSources(e.target.value)}/>
+ </div></details></div>}
 				busy={busy}
 				startError={startError}
 				text={text}

@@ -1,6 +1,6 @@
 export function activate(ctx) {
 	if (typeof ctx.registerPageWindow !== "function") {
-		throw new Error("This demo requires a LearnHarness build with registered page windows.");
+		throw new Error("This demo requires a Keating build with registered page windows.");
 	}
 
 	let mountNumber = 0;
